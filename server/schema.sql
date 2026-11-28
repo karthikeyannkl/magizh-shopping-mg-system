@@ -1,0 +1,225 @@
+-- =========================================================================
+-- MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING SYSTEM
+-- RELATIONAL DATABASE SCHEMA (SQLite 3 / WebAssembly compatible)
+-- =========================================================================
+
+-- 1. USERS & MEMBERSHIP PROFILES
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  member_id TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  email TEXT UNIQUE NOT NULL,
+  phone TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'USER' CHECK(role IN ('USER', 'ADMIN')),
+  sponsor_id TEXT,
+  membership_status TEXT NOT NULL DEFAULT 'REGISTERED' CHECK(membership_status IN ('REGISTERED', 'PAYMENT_SUBMITTED', 'ACTIVE', 'REJECTED')),
+  membership_activated_at TEXT,
+  mg_level INTEGER NOT NULL DEFAULT 1,
+  address_line1 TEXT,
+  address_line2 TEXT,
+  city TEXT,
+  state TEXT,
+  pincode TEXT,
+  bank_holder_name TEXT,
+  bank_name TEXT,
+  bank_account_number TEXT,
+  bank_ifsc TEXT,
+  upi_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_member_id ON users(member_id);
+CREATE INDEX IF NOT EXISTS idx_users_sponsor_id ON users(sponsor_id);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+
+-- 2. MEMBERSHIP ACTIVATION APPLICATIONS
+CREATE TABLE IF NOT EXISTS membership_applications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  application_code TEXT UNIQUE NOT NULL,
+  user_id TEXT NOT NULL,
+  member_id TEXT NOT NULL,
+  sponsor_id TEXT,
+  fee_amount REAL NOT NULL DEFAULT 1100.0,
+  payment_method TEXT NOT NULL DEFAULT 'UPI',
+  payment_utr TEXT NOT NULL,
+  payment_screenshot_url TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'APPROVED', 'REJECTED')),
+  admin_notes TEXT,
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_membership_apps_status ON membership_applications(status);
+
+-- 3. MEMBERSHIP LEVELS CONFIGURATION (L1 to L7 + Dynamic L8+)
+CREATE TABLE IF NOT EXISTS membership_levels (
+  level_number INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  upgrade_amount REAL NOT NULL,
+  required_qualifying_count INTEGER NOT NULL,
+  max_slots_per_member INTEGER NOT NULL DEFAULT 5,
+  incentive_amount_per_slot REAL NOT NULL,
+  total_level_incentive REAL NOT NULL,
+  referral_qualification_required INTEGER NOT NULL DEFAULT 3,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(status IN ('ACTIVE', 'INACTIVE')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- 4. INDEPENDENT LEVEL SENIORITY QUEUE
+CREATE TABLE IF NOT EXISTS member_seniority_queue (
+  queue_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  level_number INTEGER NOT NULL,
+  member_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  seniority_number INTEGER NOT NULL,
+  approval_timestamp TEXT NOT NULL,
+  active_slots_earned INTEGER NOT NULL DEFAULT 0,
+  is_active_head INTEGER NOT NULL DEFAULT 0,
+  queue_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(queue_status IN ('ACTIVE', 'COMPLETED', 'CLOSED')),
+  created_at TEXT NOT NULL,
+  UNIQUE(level_number, seniority_number),
+  UNIQUE(level_number, member_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_seniority_lookup ON member_seniority_queue(level_number, queue_status, is_active_head);
+CREATE INDEX IF NOT EXISTS idx_seniority_member ON member_seniority_queue(member_id);
+
+-- 5. SENIORITY 5-SLOT PROGRESSION LEDGER
+CREATE TABLE IF NOT EXISTS seniority_slot_ledger (
+  slot_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  level_number INTEGER NOT NULL,
+  seniority_queue_id INTEGER NOT NULL,
+  member_id TEXT NOT NULL,
+  slot_number INTEGER NOT NULL,
+  required_qualifying_count INTEGER NOT NULL,
+  completed_qualifying_count INTEGER NOT NULL,
+  slot_opened_at TEXT NOT NULL,
+  incentive_amount REAL NOT NULL,
+  eligibility_status TEXT NOT NULL DEFAULT 'ELIGIBLE' CHECK(eligibility_status IN ('PROGRESS_INCOMPLETE', 'AWAITING_ELIGIBILITY', 'ELIGIBLE', 'FAILED')),
+  admin_review_status TEXT NOT NULL DEFAULT 'APPROVED' CHECK(admin_review_status IN ('PENDING', 'APPROVED', 'FLAGGED', 'REJECTED')),
+  payment_status TEXT NOT NULL DEFAULT 'APPROVED_FOR_PAYMENT' CHECK(payment_status IN ('PENDING', 'APPROVED_FOR_PAYMENT', 'CASH_PAID')),
+  cash_payment_date TEXT,
+  cash_payment_utr TEXT,
+  admin_remarks TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(level_number, member_id, slot_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_slot_lookup ON seniority_slot_ledger(member_id, level_number);
+
+-- 6. FOUR-TIER REFERRAL INCENTIVE LEDGER (EXACTLY 4 TIERS)
+CREATE TABLE IF NOT EXISTS four_tier_referral_ledger (
+  transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_activation_id TEXT NOT NULL,
+  new_member_id TEXT NOT NULL,
+  beneficiary_member_id TEXT NOT NULL,
+  referral_tier INTEGER NOT NULL CHECK(referral_tier BETWEEN 1 AND 4),
+  incentive_amount REAL NOT NULL,
+  commission_status TEXT NOT NULL DEFAULT 'CREDITED' CHECK(commission_status IN ('PENDING', 'CREDITED', 'PAID')),
+  created_at TEXT NOT NULL,
+  UNIQUE(source_activation_id, beneficiary_member_id, referral_tier)
+);
+
+CREATE INDEX IF NOT EXISTS idx_referral_beneficiary ON four_tier_referral_ledger(beneficiary_member_id);
+
+-- 7. INCENTIVE WITHDRAWAL & LEVEL UPGRADE REQUESTS
+CREATE TABLE IF NOT EXISTS incentive_withdrawal_requests (
+  request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_code TEXT UNIQUE NOT NULL,
+  member_id TEXT NOT NULL,
+  current_level INTEGER NOT NULL,
+  chosen_option TEXT NOT NULL CHECK(chosen_option IN ('OPTION_A_UPGRADE', 'OPTION_B_CLOSE')),
+  total_approved_incentive REAL NOT NULL,
+  next_level_upgrade_amount REAL NOT NULL DEFAULT 0.0,
+  requested_cash_withdrawal REAL NOT NULL,
+  bank_account_holder TEXT,
+  bank_account_number TEXT,
+  bank_ifsc TEXT,
+  bank_name TEXT,
+  upi_id TEXT,
+  admin_review_status TEXT NOT NULL DEFAULT 'PENDING' CHECK(admin_review_status IN ('PENDING', 'APPROVED', 'REJECTED')),
+  cash_paid_status TEXT NOT NULL DEFAULT 'UNPAID' CHECK(cash_paid_status IN ('UNPAID', 'PAID')),
+  payment_reference_utr TEXT,
+  payment_timestamp TEXT,
+  admin_id TEXT,
+  admin_remarks TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_withdrawals_status ON incentive_withdrawal_requests(cash_paid_status);
+CREATE INDEX IF NOT EXISTS idx_withdrawals_member ON incentive_withdrawal_requests(member_id);
+
+-- 8. UNIFIED 3-WALLET BALANCES
+CREATE TABLE IF NOT EXISTS unified_wallets (
+  wallet_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  member_id TEXT UNIQUE NOT NULL,
+  shopping_cash_balance REAL NOT NULL DEFAULT 0.0,
+  mg_coin_balance REAL NOT NULL DEFAULT 0.0,
+  withdrawal_cash_balance REAL NOT NULL DEFAULT 0.0,
+  lifetime_earnings REAL NOT NULL DEFAULT 0.0,
+  updated_at TEXT NOT NULL
+);
+
+-- 9. UNIFIED WALLET TRANSACTION HISTORY
+CREATE TABLE IF NOT EXISTS unified_wallet_transactions (
+  tx_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  member_id TEXT NOT NULL,
+  wallet_type TEXT NOT NULL CHECK(wallet_type IN ('SHOPPING_CASH', 'MG_COIN', 'WITHDRAWAL_CASH')),
+  type TEXT NOT NULL CHECK(type IN ('CREDIT', 'DEBIT')),
+  category TEXT NOT NULL,
+  amount REAL NOT NULL,
+  balance_after REAL NOT NULL,
+  reference_id TEXT,
+  description TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_member ON unified_wallet_transactions(member_id);
+
+-- 10. RETAIL SALES PROFIT & SOLVENCY ACCOUNTING LEDGER
+CREATE TABLE IF NOT EXISTS retail_sales_profit_ledger (
+  ledger_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id TEXT NOT NULL,
+  order_date TEXT NOT NULL,
+  product_sales_gross REAL NOT NULL,
+  product_cost_cogs REAL NOT NULL,
+  gross_profit REAL NOT NULL,
+  operating_expenses REAL NOT NULL,
+  net_available_profit REAL NOT NULL,
+  sales_incentive_budget_pool REAL NOT NULL,
+  allocated_referral_incentives REAL NOT NULL DEFAULT 0.0,
+  allocated_seniority_incentives REAL NOT NULL DEFAULT 0.0,
+  unallocated_pool_balance REAL NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 11. ADMIN AUDIT TRAILS
+CREATE TABLE IF NOT EXISTS admin_configuration_audit (
+  audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  action_type TEXT NOT NULL,
+  previous_value_json TEXT,
+  new_value_json TEXT,
+  admin_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 12. ADMIN PAYMENT CONFIGURATION (QR & BANK DETAILS FOR ACTIVATIONS)
+CREATE TABLE IF NOT EXISTS admin_payment_config (
+  id INTEGER PRIMARY KEY DEFAULT 1,
+  bank_name TEXT NOT NULL,
+  account_holder_name TEXT NOT NULL,
+  account_number TEXT NOT NULL,
+  ifsc_code TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  upi_id TEXT NOT NULL,
+  qr_code_url TEXT,
+  updated_at TEXT NOT NULL
+);
