@@ -170,7 +170,8 @@ apiRouter.get('/referral/summary/:memberId', (req, res) => {
 // ---------------------------------------------------------------------------
 apiRouter.get('/membership/payment-config', (req, res) => {
   try {
-    const config = membershipService.getPaymentConfig();
+    // Users only see the active Primary Bank Account details
+    const config = membershipService.getPaymentConfig(true);
     res.json({ success: true, config });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -179,7 +180,11 @@ apiRouter.get('/membership/payment-config', (req, res) => {
 
 apiRouter.post('/membership/submit-payment', (req, res) => {
   try {
-    const { memberId, paymentUtr, paymentScreenshotUrl, paymentMethod } = req.body;
+    const memberId = req.body.memberId || req.body.member_id;
+    const { paymentUtr, paymentScreenshotUrl, paymentMethod } = req.body;
+    if (!memberId) {
+      return res.status(400).json({ success: false, error: 'Member ID is required.' });
+    }
     const result = membershipService.submitPaymentProof(memberId, {
       paymentUtr,
       paymentScreenshotUrl,
@@ -243,6 +248,50 @@ apiRouter.get('/wallets/:memberId', (req, res) => {
     const wallets = mgWalletService.getWallets(cleanId);
     const transactions = mgWalletService.getTransactions(cleanId);
     res.json({ success: true, wallets, transactions });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Referral Income Direct Withdrawal (Min ₹500)
+apiRouter.post('/wallets/withdraw-referral-income', (req, res) => {
+  try {
+    const { memberId, amount, bankDetails } = req.body;
+    const cleanId = (memberId || '').trim().toUpperCase();
+    const result = mgWalletService.submitReferralIncomeWithdrawal(cleanId, amount, bankDetails);
+    res.json({ success: true, result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Member Verification for Admin Wallet Adjustment
+apiRouter.get('/user/verify-for-adjustment/:memberId', (req, res) => {
+  try {
+    const cleanId = (req.params.memberId || '').trim().toUpperCase();
+    const profile = membershipService.getUserProfile(cleanId);
+    if (!profile) {
+      return res.status(404).json({ success: false, exists: false, error: `Member ${cleanId} Not Found` });
+    }
+    const wallets = mgWalletService.getWallets(cleanId);
+    res.json({
+      success: true,
+      exists: true,
+      member: {
+        id: profile.id,
+        memberId: profile.member_id,
+        name: profile.name,
+        email: profile.email,
+        phone: profile.phone,
+        status: profile.membership_status,
+        level: profile.mg_level,
+        wallets: {
+          shoppingCash: wallets?.shoppingCashBalance || 0,
+          mgCoin: wallets?.mgCoinBalance || 0,
+          withdrawalCash: wallets?.withdrawalCashBalance || 0
+        }
+      }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -460,6 +509,16 @@ apiRouter.get('/admin/audit-logs', (req, res) => {
   }
 });
 
+apiRouter.get('/admin/payment-config', (req, res) => {
+  try {
+    // Admin receives all dual accounts and primary toggle setting
+    const config = membershipService.getPaymentConfig(false);
+    res.json({ success: true, config });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 apiRouter.put('/admin/payment-config', (req, res) => {
   try {
     const adminId = req.headers['x-admin-id'] || 'Admin';
@@ -467,5 +526,73 @@ apiRouter.put('/admin/payment-config', (req, res) => {
     res.json({ success: true, config: updated });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 8. Admin 7th Menu: Referral Network & Tracking Submenus
+// ---------------------------------------------------------------------------
+apiRouter.get('/admin/referrals/overview', (req, res) => {
+  try {
+    const stats = referralService.getReferralCountsSummary();
+    res.json({ success: true, stats });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/admin/referrals/members', (req, res) => {
+  try {
+    const members = referralService.getAllReferralMembers();
+    res.json({ success: true, members });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/admin/referrals/sponsors', (req, res) => {
+  try {
+    const sponsors = referralService.getSponsorDetailsList();
+    res.json({ success: true, sponsors });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/admin/referrals/income-ledger', (req, res) => {
+  try {
+    const limit = Number(req.query.limit) || 100;
+    const ledger = referralService.getReferralIncomeLedger(limit);
+    res.json({ success: true, ledger });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/admin/referrals/level-report', (req, res) => {
+  try {
+    const report = referralService.getLevelwiseReferralReport();
+    res.json({ success: true, report });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/admin/referrals/pending-vs-approved', (req, res) => {
+  try {
+    const data = referralService.getPendingVsApprovedReferrals();
+    res.json({ success: true, ...data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/admin/referrals/search/:query', (req, res) => {
+  try {
+    const result = referralService.searchMemberReferralTree(req.params.query);
+    if (!result) return res.status(404).json({ success: false, error: 'Member not found in referral network' });
+    res.json({ success: true, result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });

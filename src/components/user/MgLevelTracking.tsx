@@ -86,10 +86,29 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
       ? Math.max(0, approvedBalance - upgradeFee)
       : approvedBalance;
 
+  const currentLevelElig = overview?.levelEligibility?.find(
+    (e: any) => e.levelNumber === selectedLevel
+  ) || {
+    isEligible: false,
+    isSlotsCompleted: false,
+    completedSlots: 0,
+    requiredSlots: 5,
+    isReferralsCompleted: false,
+    completedReferrals: 0,
+    requiredReferrals: selectedLevel * 3
+  };
+
   const handleSubmitWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (approvedBalance <= 0) {
       setStatusMessage({ text: 'No approved incentive balance available for payout.', type: 'error' });
+      return;
+    }
+    if (!currentLevelElig.isEligible) {
+      setStatusMessage({
+        text: `Level ${selectedLevel} withdrawal requires 5 completed slots (have ${currentLevelElig.completedSlots}) and ${selectedLevel * 3} active referrals (have ${currentLevelElig.completedReferrals}).`,
+        type: 'error'
+      });
       return;
     }
     if (chosenOption === 'OPTION_A_UPGRADE' && approvedBalance < upgradeFee) {
@@ -207,7 +226,7 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
         })}
       </div>
 
-      {/* SENIORITY POSITION & HEAD STATUS CARD */}
+      {/* LEVEL ENROLLMENT & STATUS CARD (HIDE INTERNAL SENIORITY & ACTIVATION METRICS) */}
       <div className="bg-white rounded-3xl border border-cream-200 p-6 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-cream-200 pb-4">
           <div>
@@ -218,20 +237,16 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
               </h3>
             </div>
             <p className="text-xs text-gray-500 mt-0.5">
-              Entry / Upgrade Fee: ₹{(currentLevelInfo?.upgrade_amount || 0).toLocaleString()} • Requires {currentLevelInfo?.required_qualifying_count} Activations/Slot
+              Entry / Upgrade Fee: ₹{(currentLevelInfo?.upgrade_amount || 0).toLocaleString()} • Level Enrolled
             </p>
           </div>
 
           {seniorityInCurrentLevel ? (
             <div className="flex items-center gap-2">
-              <span className="font-mono text-sm font-black px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 border border-amber-300">
-                Seniority #{seniorityInCurrentLevel.seniorityNumber}
+              <span className="text-xs font-black px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Enrolled in Level {selectedLevel}</span>
               </span>
-              {seniorityInCurrentLevel.isActiveHead && (
-                <span className="px-3 py-1.5 rounded-xl text-xs font-black bg-amber-500 text-white shadow-2xs flex items-center gap-1">
-                  <span>👑 Active Queue Head</span>
-                </span>
-              )}
             </div>
           ) : (
             <span className="text-xs px-3 py-1.5 rounded-xl bg-gray-100 text-gray-600 font-bold">
@@ -240,10 +255,10 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
           )}
         </div>
 
-        {/* 5-SLOT PROGRESSION VISUALIZER */}
+        {/* 5-SLOT LEVEL SALES INCENTIVE OVERVIEW (NO INTERNAL ACTIVATION METRICS) */}
         <div className="space-y-3">
           <h4 className="text-xs font-black text-darkbrown-900 uppercase tracking-wider">
-            {currentLevelInfo?.max_slots_per_member || 5}-Slot Progression Matrix
+            5-Slot Level Sales Incentive Overview
           </h4>
 
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
@@ -282,7 +297,7 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-200 text-gray-600">
-                        LOCKED
+                        IN PROGRESS
                       </span>
                     )}
                   </div>
@@ -328,17 +343,111 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
         </div>
       </div>
 
-      {/* INCENTIVE WITHDRAWAL CONSOLE: OPTION A vs OPTION B */}
+      {/* LEVEL INCENTIVE WITHDRAWAL CONSOLE: OPTION A vs OPTION B */}
       <div className="bg-white rounded-3xl border border-cream-200 p-6 sm:p-8 shadow-sm space-y-6">
         <div className="border-b border-cream-200 pb-4">
           <h3 className="text-base font-black text-darkbrown-900 flex items-center gap-2">
             <CreditCard className="w-5 h-5 text-amber-600" />
-            <span>Incentive Withdrawal & Level Upgrade Console</span>
+            <span>Level Incentive Withdrawal Console</span>
           </h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            Choose whether to upgrade to the next level queue or cash out and close your current level queue.
+            Eligible members can upgrade to the next level queue (Option A) or cash out and close their current level queue (Option B).
           </p>
         </div>
+
+        {/* LEVEL INCENTIVE ELIGIBILITY CHECKLIST */}
+        <div className="p-4 bg-cream-50 rounded-2xl border border-cream-300 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black text-darkbrown-900 uppercase tracking-wider">
+              Level {selectedLevel} Withdrawal Eligibility Checklist
+            </span>
+            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
+              currentLevelElig.isEligible
+                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                : 'bg-amber-100 text-amber-900 border border-amber-300'
+            }`}>
+              {currentLevelElig.isEligible ? '✓ ELIGIBLE FOR LEVEL INCENTIVE WITHDRAWAL' : 'REQUIREMENTS PENDING'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className={`p-3 rounded-xl border flex items-center justify-between ${
+              currentLevelElig.isSlotsCompleted ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-white border-cream-200 text-gray-700'
+            }`}>
+              <div>
+                <span className="font-bold block">1. 5 Slots Completed</span>
+                <span className="text-[10px] text-gray-500">All 5 level incentive slots earned</span>
+              </div>
+              <span className="font-black text-xs">
+                {currentLevelElig.isSlotsCompleted ? 'Yes (5/5 Slots)' : `${currentLevelElig.completedSlots}/5 Slots`}
+              </span>
+            </div>
+
+            <div className={`p-3 rounded-xl border flex items-center justify-between ${
+              currentLevelElig.isReferralsCompleted ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-white border-cream-200 text-gray-700'
+            }`}>
+              <div>
+                <span className="font-bold block">2. Required Direct Referrals</span>
+                <span className="text-[10px] text-gray-500">Requirement: {selectedLevel * 3} active direct referrals</span>
+              </div>
+              <span className="font-black text-xs">
+                {currentLevelElig.completedReferrals} / {selectedLevel * 3} Referrals
+              </span>
+            </div>
+          </div>
+
+          {!currentLevelElig.isEligible && (
+            <p className="text-[11px] text-amber-800 leading-relaxed font-medium">
+              ℹ️ To enable Level Incentive withdrawal, complete all 5 slots in Level {selectedLevel} and achieve {selectedLevel * 3} active direct referrals. Referral income can be withdrawn independently anytime from Wallets & Rewards.
+            </p>
+          )}
+        </div>
+
+        {/* YOUR NEXT LEVEL OPPORTUNITY ENHANCEMENT (ILLUSTRATIVE BREAKDOWN BEFORE OPTION B) */}
+        {nextLevelInfo && (
+          <div className="p-5 rounded-2xl bg-gradient-to-r from-purple-900 via-indigo-900 to-darkbrown-900 text-white space-y-3 border border-purple-400/30 shadow-md">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <span className="text-xs font-black text-purple-200 uppercase tracking-widest flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-amber-400" />
+                <span>YOUR NEXT LEVEL OPPORTUNITY</span>
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-darkbrown-950">
+                RECOMMENDED PATH
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="bg-black/30 p-2.5 rounded-xl border border-white/10">
+                <span className="text-[10px] text-purple-200 block font-bold">Current Level</span>
+                <span className="font-black text-sm text-white mt-0.5 block">Level {selectedLevel}</span>
+              </div>
+              <div className="bg-black/30 p-2.5 rounded-xl border border-white/10">
+                <span className="text-[10px] text-purple-200 block font-bold">Next Level</span>
+                <span className="font-black text-sm text-amber-300 mt-0.5 block">{nextLevelInfo.name}</span>
+              </div>
+              <div className="bg-black/30 p-2.5 rounded-xl border border-white/10">
+                <span className="text-[10px] text-purple-200 block font-bold">Next Upgrade Fee</span>
+                <span className="font-black text-sm text-white mt-0.5 block">₹{upgradeFee.toLocaleString()}</span>
+              </div>
+              <div className="bg-black/30 p-2.5 rounded-xl border border-white/10">
+                <span className="text-[10px] text-emerald-300 block font-bold">Next Level Potential</span>
+                <span className="font-black text-sm text-emerald-300 mt-0.5 block">₹{(nextLevelInfo.total_level_incentive || 0).toLocaleString()}*</span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-white/10 rounded-xl text-[11px] leading-relaxed text-purple-100 space-y-1">
+              <p>
+                <strong>Option A (Recommended):</strong> Automatically deducts Level {selectedLevel + 1} fee (<strong>₹{upgradeFee.toLocaleString()}</strong>) from approved incentive, transfers <strong>₹{netCashPayout.toLocaleString()}</strong> cash to your bank now, and enters you into {nextLevelInfo.name} with up to <strong>₹{(nextLevelInfo.total_level_incentive || 0).toLocaleString()}</strong> potential incentive!
+              </p>
+              <p className="text-gray-300">
+                <strong>Option B:</strong> Cash out full <strong>₹{approvedBalance.toLocaleString()}</strong> to bank and close your Level {selectedLevel} queue.
+              </p>
+              <p className="text-[10px] text-amber-200 pt-1">
+                * Note: Next level incentive potential is illustrative and based on 5-slot progression from verified retail sales profits, not guaranteed fixed returns.
+              </p>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmitWithdrawal} className="space-y-6">
           {/* OPTION SELECTION TILES */}
@@ -484,14 +593,14 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
 
           <button
             type="submit"
-            disabled={isSubmittingWd || approvedBalance <= 0}
+            disabled={isSubmittingWd || approvedBalance <= 0 || !currentLevelElig.isEligible}
             className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isSubmittingWd ? (
               <span>Submitting Request...</span>
             ) : (
               <>
-                <span>Submit {chosenOption === 'OPTION_A_UPGRADE' ? 'Level Upgrade & Cash Payout' : 'Close Level & Payout'}</span>
+                <span>Submit {chosenOption === 'OPTION_A_UPGRADE' ? 'Level Upgrade & Cash Payout' : 'Close Level & Full Cashout'}</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}

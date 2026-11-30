@@ -112,5 +112,86 @@ export const mgWalletService = {
       amount: amt,
       balanceAfter
     };
+  },
+
+  // 4. Submit Referral Income Withdrawal Request (Min ₹500, Bank Details)
+  submitReferralIncomeWithdrawal(memberId, amount, bankDetails = {}) {
+    const db = getDb();
+    if (!db) throw new Error('Database not initialized');
+
+    const cleanMemberId = memberId.trim().toUpperCase();
+    const reqAmount = Number(amount);
+
+    if (isNaN(reqAmount) || reqAmount < 500) {
+      throw new Error('Minimum Referral Income withdrawal amount is ₹500.');
+    }
+
+    const wallet = this.getWallets(cleanMemberId);
+    if (!wallet || wallet.withdrawalCashBalance < reqAmount) {
+      throw new Error(`Insufficient Referral Income balance. Available: ₹${wallet?.withdrawalCashBalance || 0}, Requested: ₹${reqAmount}`);
+    }
+
+    const {
+      accountHolder = '',
+      bankName = '',
+      accountNumber = '',
+      ifsc = '',
+      upiId = ''
+    } = bankDetails;
+
+    if (!accountHolder.trim() || !accountNumber.trim() || !ifsc.trim()) {
+      throw new Error('Please provide complete bank details (Account Holder, Account Number, and IFSC).');
+    }
+
+    const nowIso = new Date().toISOString();
+    const reqCode = `REF-WD-${Date.now().toString(36).toUpperCase()}`;
+
+    // Debit withdrawal cash wallet
+    db.run(`
+      UPDATE unified_wallets SET
+        withdrawal_cash_balance = withdrawal_cash_balance - ?,
+        updated_at = ?
+      WHERE UPPER(member_id) = ?
+    `, [reqAmount, nowIso, cleanMemberId]);
+
+    const balRes = db.exec('SELECT withdrawal_cash_balance FROM unified_wallets WHERE UPPER(member_id) = ?', [cleanMemberId]);
+    const balanceAfter = balRes[0]?.values[0]?.[0] || 0.0;
+
+    // Log transaction
+    db.run(`
+      INSERT INTO unified_wallet_transactions (
+        member_id, wallet_type, type, category, amount, balance_after,
+        reference_id, description, created_at
+      ) VALUES (?, 'WITHDRAWAL_CASH', 'DEBIT', 'WITHDRAWAL', ?, ?, ?, ?, ?)
+    `, [
+      cleanMemberId, reqAmount, balanceAfter, reqCode,
+      `Referral Income Bank Payout Request to ${bankName} (${accountNumber})`,
+      nowIso
+    ]);
+
+    // Record in withdrawal requests queue
+    db.run(`
+      INSERT INTO incentive_withdrawal_requests (
+        request_code, member_id, current_level, chosen_option,
+        total_approved_incentive, next_level_upgrade_amount, requested_cash_withdrawal,
+        bank_account_holder, bank_account_number, bank_ifsc, bank_name, upi_id,
+        admin_review_status, cash_paid_status, admin_remarks, created_at
+      ) VALUES (?, ?, 1, 'OPTION_B_CLOSE', ?, 0.0, ?, ?, ?, ?, ?, ?, 'PENDING', 'UNPAID', 'REFERRAL_INCOME_CASHOUT', ?)
+    `, [
+      reqCode, cleanMemberId, reqAmount, reqAmount,
+      accountHolder.trim(), accountNumber.trim(), ifsc.trim().toUpperCase(), bankName.trim(), upiId.trim(),
+      nowIso
+    ]);
+
+    persistDatabase();
+
+    return {
+      success: true,
+      requestCode: reqCode,
+      amount: reqAmount,
+      balanceAfter,
+      status: 'PENDING_ADMIN_APPROVAL',
+      message: `Referral income withdrawal request of ₹${reqAmount} submitted successfully. Awaiting bank payout approval.`
+    };
   }
 };

@@ -6,6 +6,7 @@ import {
   TrendingUp,
   CreditCard,
   Layers,
+  Share2,
   PieChart,
   Coins,
   History,
@@ -21,6 +22,7 @@ export type AdminTab =
   | 'leveltracking'
   | 'payouts'
   | 'levels'
+  | 'referrals'
   | 'solvency'
   | 'wallets'
   | 'audit'
@@ -82,6 +84,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       label: 'Level Rules & Config',
       icon: Layers,
       badge: undefined
+    },
+    {
+      id: 'referrals' as AdminTab,
+      label: 'Referral Network & Tracking',
+      icon: Share2,
+      badge: '7 Reports',
+      badgeColor: 'bg-purple-600 text-white'
     },
     {
       id: 'solvency' as AdminTab,

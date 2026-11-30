@@ -5,6 +5,8 @@
 export interface UserProfile {
   id: string;
   member_id: string;
+  memberId?: string;
+  userId?: string;
   name: string;
   email: string;
   phone: string;
@@ -12,6 +14,7 @@ export interface UserProfile {
   sponsor_id: string | null;
   sponsor_name?: string;
   membership_status: 'REGISTERED' | 'PAYMENT_SUBMITTED' | 'ACTIVE' | 'REJECTED';
+  membershipStatus?: 'REGISTERED' | 'PAYMENT_SUBMITTED' | 'ACTIVE' | 'REJECTED';
   membership_activated_at: string | null;
   mg_level: number;
   address_line1?: string;
@@ -170,6 +173,7 @@ export interface SolvencyOverview {
 }
 
 export interface PaymentConfig {
+  primary_account?: '1' | '2';
   bank_name: string;
   account_holder_name: string;
   account_number: string;
@@ -177,4 +181,18 @@ export interface PaymentConfig {
   branch: string;
   upi_id: string;
   qr_code_url: string;
+  bank_name_1?: string;
+  account_holder_name_1?: string;
+  account_number_1?: string;
+  ifsc_code_1?: string;
+  branch_1?: string;
+  upi_id_1?: string;
+  qr_code_url_1?: string;
+  bank_name_2?: string;
+  account_holder_name_2?: string;
+  account_number_2?: string;
+  ifsc_code_2?: string;
+  branch_2?: string;
+  upi_id_2?: string;
+  qr_code_url_2?: string;
 }

@@ -211,15 +211,33 @@ CREATE TABLE IF NOT EXISTS admin_configuration_audit (
   created_at TEXT NOT NULL
 );
 
--- 12. ADMIN PAYMENT CONFIGURATION (QR & BANK DETAILS FOR ACTIVATIONS)
+-- 12. ADMIN PAYMENT CONFIGURATION (TWO BANK ACCOUNTS WITH PRIMARY SELECTION)
 CREATE TABLE IF NOT EXISTS admin_payment_config (
   id INTEGER PRIMARY KEY DEFAULT 1,
-  bank_name TEXT NOT NULL,
-  account_holder_name TEXT NOT NULL,
-  account_number TEXT NOT NULL,
-  ifsc_code TEXT NOT NULL,
-  branch TEXT NOT NULL,
-  upi_id TEXT NOT NULL,
-  qr_code_url TEXT,
+  primary_account TEXT NOT NULL DEFAULT '1', -- '1' or '2'
+  -- Primary / Legacy Compatible Columns
+  bank_name TEXT NOT NULL DEFAULT '',
+  account_holder_name TEXT NOT NULL DEFAULT '',
+  account_number TEXT NOT NULL DEFAULT '',
+  ifsc_code TEXT NOT NULL DEFAULT '',
+  branch TEXT NOT NULL DEFAULT '',
+  upi_id TEXT NOT NULL DEFAULT '',
+  qr_code_url TEXT DEFAULT '',
+  -- Bank Account 1
+  bank_name_1 TEXT NOT NULL DEFAULT '',
+  account_holder_name_1 TEXT NOT NULL DEFAULT '',
+  account_number_1 TEXT NOT NULL DEFAULT '',
+  ifsc_code_1 TEXT NOT NULL DEFAULT '',
+  branch_1 TEXT NOT NULL DEFAULT '',
+  upi_id_1 TEXT NOT NULL DEFAULT '',
+  qr_code_url_1 TEXT DEFAULT '',
+  -- Bank Account 2
+  bank_name_2 TEXT NOT NULL DEFAULT '',
+  account_holder_name_2 TEXT NOT NULL DEFAULT '',
+  account_number_2 TEXT NOT NULL DEFAULT '',
+  ifsc_code_2 TEXT NOT NULL DEFAULT '',
+  branch_2 TEXT NOT NULL DEFAULT '',
+  upi_id_2 TEXT NOT NULL DEFAULT '',
+  qr_code_url_2 TEXT DEFAULT '',
   updated_at TEXT NOT NULL
 );

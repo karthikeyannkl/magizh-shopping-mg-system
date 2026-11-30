@@ -38,6 +38,12 @@ export const MembershipActivation: React.FC<MembershipActivationProps> = ({ user
       return;
     }
 
+    const currentMemberId = user?.member_id || (user as any)?.memberId;
+    if (!currentMemberId) {
+      setStatusMessage({ text: 'Unable to identify Member ID. Please refresh page or re-login.', type: 'error' });
+      return;
+    }
+
     setIsSubmitting(true);
     setStatusMessage(null);
     try {
@@ -45,7 +51,8 @@ export const MembershipActivation: React.FC<MembershipActivationProps> = ({ user
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          memberId: user.member_id,
+          memberId: currentMemberId,
+          member_id: currentMemberId,
           paymentUtr: utr.trim(),
           paymentScreenshotUrl: screenshotUrl.trim(),
           paymentMethod

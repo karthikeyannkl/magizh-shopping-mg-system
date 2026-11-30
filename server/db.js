@@ -145,19 +145,90 @@ function seedDefaultAdmin(db) {
 }
 
 function seedPaymentConfig(db) {
+  // Ensure dual account columns exist if migrating from single-account schema
+  try {
+    const tableInfo = db.exec('PRAGMA table_info(admin_payment_config)');
+    const colNames = (tableInfo[0]?.values || []).map(r => r[1]);
+    const requiredCols = [
+      ['primary_account', "TEXT NOT NULL DEFAULT '1'"],
+      ['bank_name_1', "TEXT NOT NULL DEFAULT ''"],
+      ['account_holder_name_1', "TEXT NOT NULL DEFAULT ''"],
+      ['account_number_1', "TEXT NOT NULL DEFAULT ''"],
+      ['ifsc_code_1', "TEXT NOT NULL DEFAULT ''"],
+      ['branch_1', "TEXT NOT NULL DEFAULT ''"],
+      ['upi_id_1', "TEXT NOT NULL DEFAULT ''"],
+      ['qr_code_url_1', "TEXT DEFAULT ''"],
+      ['bank_name_2', "TEXT NOT NULL DEFAULT ''"],
+      ['account_holder_name_2', "TEXT NOT NULL DEFAULT ''"],
+      ['account_number_2', "TEXT NOT NULL DEFAULT ''"],
+      ['ifsc_code_2', "TEXT NOT NULL DEFAULT ''"],
+      ['branch_2', "TEXT NOT NULL DEFAULT ''"],
+      ['upi_id_2', "TEXT NOT NULL DEFAULT ''"],
+      ['qr_code_url_2', "TEXT DEFAULT ''"]
+    ];
+    for (const [col, def] of requiredCols) {
+      if (!colNames.includes(col)) {
+        try {
+          db.run(`ALTER TABLE admin_payment_config ADD COLUMN ${col} ${def}`);
+        } catch (e) {}
+      }
+    }
+  } catch (err) {
+    console.error('[DB] Column check error for admin_payment_config:', err.message);
+  }
+
   const cfgRes = db.exec('SELECT COUNT(*) FROM admin_payment_config');
   const count = cfgRes[0]?.values[0]?.[0] || 0;
-  if (count > 0) return;
-
   const nowIso = new Date().toISOString();
-  db.run(`
-    INSERT INTO admin_payment_config (
-      id, bank_name, account_holder_name, account_number, ifsc_code,
-      branch, upi_id, qr_code_url, updated_at
-    ) VALUES (
-      1, 'State Bank of India', 'MAGIZH SHOPPING PRIVATE LIMITED', '41234567890', 'SBIN0001234',
-      'Namakkal Main Branch', 'magizhshopping@upi', '', ?
-    )
-  `, [nowIso]);
-  console.log('[DB] Seeded default Admin payment config.');
+
+  if (count === 0) {
+    db.run(`
+      INSERT INTO admin_payment_config (
+        id, primary_account,
+        bank_name, account_holder_name, account_number, ifsc_code, branch, upi_id, qr_code_url,
+        bank_name_1, account_holder_name_1, account_number_1, ifsc_code_1, branch_1, upi_id_1, qr_code_url_1,
+        bank_name_2, account_holder_name_2, account_number_2, ifsc_code_2, branch_2, upi_id_2, qr_code_url_2,
+        updated_at
+      ) VALUES (
+        1, '1',
+        'State Bank of India', 'MAGIZH SHOPPING PRIVATE LIMITED', '41234567890', 'SBIN0001234', 'Namakkal Main Branch', 'magizhshopping@upi', '',
+        'State Bank of India', 'MAGIZH SHOPPING PRIVATE LIMITED', '41234567890', 'SBIN0001234', 'Namakkal Main Branch', 'magizhshopping@upi', '',
+        'HDFC Bank', 'MAGIZH SHOPPING PRIVATE LIMITED', '50200012345678', 'HDFC0000456', 'Namakkal Urban Branch', 'magizhpay@upi', '',
+        ?
+      )
+    `, [nowIso]);
+    console.log('[DB] Seeded default Dual-Bank Admin payment config.');
+  } else {
+    // If account 1 or 2 fields are empty, sync them with defaults
+    const cur = db.exec('SELECT bank_name_1, bank_name_2 FROM admin_payment_config WHERE id = 1');
+    const b1 = cur[0]?.values[0]?.[0];
+    const b2 = cur[0]?.values[0]?.[1];
+    if (!b1 || !b2) {
+      db.run(`
+        UPDATE admin_payment_config SET
+          primary_account = '1',
+          bank_name = 'State Bank of India',
+          account_holder_name = 'MAGIZH SHOPPING PRIVATE LIMITED',
+          account_number = '41234567890',
+          ifsc_code = 'SBIN0001234',
+          branch = 'Namakkal Main Branch',
+          upi_id = 'magizhshopping@upi',
+          bank_name_1 = 'State Bank of India',
+          account_holder_name_1 = 'MAGIZH SHOPPING PRIVATE LIMITED',
+          account_number_1 = '41234567890',
+          ifsc_code_1 = 'SBIN0001234',
+          branch_1 = 'Namakkal Main Branch',
+          upi_id_1 = 'magizhshopping@upi',
+          bank_name_2 = 'HDFC Bank',
+          account_holder_name_2 = 'MAGIZH SHOPPING PRIVATE LIMITED',
+          account_number_2 = '50200012345678',
+          ifsc_code_2 = 'HDFC0000456',
+          branch_2 = 'Namakkal Urban Branch',
+          upi_id_2 = 'magizhpay@upi',
+          updated_at = ?
+        WHERE id = 1
+      `, [nowIso]);
+      console.log('[DB] Updated Admin payment config with dual accounts.');
+    }
+  }
 }

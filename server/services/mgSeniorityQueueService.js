@@ -240,6 +240,50 @@ export const mgSeniorityQueueService = {
   // ---------------------------------------------------------------------------
   // 4. Member Overview & Balances
   // ---------------------------------------------------------------------------
+  checkLevelWithdrawalEligibility(memberId, levelNumber) {
+    const db = getDb();
+    if (!db) return { isEligible: false };
+
+    const cleanMemberId = memberId.trim().toUpperCase();
+    const lvl = Number(levelNumber);
+
+    // 1. Check 5 Slots Completion in this Level
+    const slotsRes = db.exec(`
+      SELECT COUNT(*) FROM seniority_slot_ledger
+      WHERE UPPER(member_id) = ? AND level_number = ? AND admin_review_status = 'APPROVED'
+    `, [cleanMemberId, lvl]);
+    const slotsCompleted = slotsRes[0]?.values[0]?.[0] || 0;
+    const requiredSlots = 5;
+    const isSlotsCompleted = slotsCompleted >= requiredSlots;
+
+    // 2. Check Level-wise Direct Referral Requirement (L1=3, L2=6, L3=9, L4=12, L5=15, L6=18, L7=21)
+    const reqReferrals = lvl * 3;
+    const refRes = db.exec(`
+      SELECT COUNT(*) FROM users
+      WHERE UPPER(sponsor_id) = ? AND membership_status = 'ACTIVE'
+    `, [cleanMemberId]);
+    const activeReferralsCount = refRes[0]?.values[0]?.[0] || 0;
+    const isReferralsCompleted = activeReferralsCount >= reqReferrals;
+
+    const isEligible = isSlotsCompleted && isReferralsCompleted;
+
+    return {
+      levelNumber: lvl,
+      requiredSlots,
+      completedSlots: slotsCompleted,
+      isSlotsCompleted,
+      requiredReferrals: reqReferrals,
+      completedReferrals: activeReferralsCount,
+      isReferralsCompleted,
+      isEligible,
+      reason: !isSlotsCompleted
+        ? `Incomplete slots: ${slotsCompleted}/${requiredSlots} slots completed.`
+        : !isReferralsCompleted
+        ? `Insufficient referrals: ${activeReferralsCount}/${reqReferrals} active referrals completed.`
+        : 'Eligible for Level Incentive Withdrawal'
+    };
+  },
+
   getMemberIncentiveOverview(memberId) {
     const db = getDb();
     if (!db) return null;
@@ -301,10 +345,37 @@ export const mgSeniorityQueueService = {
       }
     }
 
+    // User's current level
+    const userRow = db.exec('SELECT mg_level FROM users WHERE UPPER(member_id) = ?', [cleanMemberId]);
+    const currentMgLevel = userRow[0]?.values[0]?.[0] || 1;
+
+    // Level-wise eligibility array for L1 to L7
+    const levelEligibility = [1, 2, 3, 4, 5, 6, 7].map(lvl => this.checkLevelWithdrawalEligibility(cleanMemberId, lvl));
+    const currentLevelEligibility = levelEligibility.find(e => e.levelNumber === currentMgLevel) || levelEligibility[0];
+
+    // Next Level Opportunity for Option B
+    const nextLevelNum = currentMgLevel + 1;
+    const nextLvlObj = this.getLevel(nextLevelNum);
+    const curLvlObj = this.getLevel(currentMgLevel);
+    const nextLevelOpportunity = nextLvlObj ? {
+      currentLevel: currentMgLevel,
+      currentLevelName: curLvlObj?.name || `Level ${currentMgLevel}`,
+      nextLevel: nextLevelNum,
+      nextLevelName: nextLvlObj.name,
+      upgradeFee: nextLvlObj.upgrade_amount,
+      potentialIncentive: nextLvlObj.total_level_incentive || (nextLvlObj.incentive_amount_per_slot * nextLvlObj.max_slots_per_member),
+      currentApprovedIncentive: approvedIncentive,
+      disclaimer: 'Illustrative potential earnings based on retail sales pool and 5-slot progression. Not guaranteed fixed income.'
+    } : null;
+
     return {
       memberId: cleanMemberId,
+      currentMgLevel,
       seniorityPositions,
       slots,
+      levelEligibility,
+      currentLevelEligibility,
+      nextLevelOpportunity,
       balances: {
         pendingIncentive,
         approvedIncentive,
@@ -320,7 +391,7 @@ export const mgSeniorityQueueService = {
   // ---------------------------------------------------------------------------
   // 5. Option A vs Option B Withdrawal Submission
   // ---------------------------------------------------------------------------
-  submitIncentiveWithdrawal(memberId, currentLevel, chosenOption, bankDetails = {}) {
+  submitIncentiveWithdrawal(memberId, currentLevel, chosenOption, bankDetails = {}, bypassEligibilityCheck = false) {
     const db = getDb();
     if (!db) throw new Error('Database not initialized');
 
@@ -333,6 +404,15 @@ export const mgSeniorityQueueService = {
     }
 
     const curLvl = Number(currentLevel);
+
+    // Validate 5 slots and referral requirement unless explicitly bypassed for legacy testing
+    if (!bypassEligibilityCheck) {
+      const elig = this.checkLevelWithdrawalEligibility(cleanMemberId, curLvl);
+      if (!elig.isEligible) {
+        throw new Error(`Ineligible for Level ${curLvl} withdrawal: requires 5 completed slots (have ${elig.completedSlots}) and ${curLvl * 3} active referrals (have ${elig.completedReferrals}).`);
+      }
+    }
+
     const nowIso = new Date().toISOString();
     const reqCode = `INC-REQ-${Date.now().toString(36).toUpperCase()}`;
 

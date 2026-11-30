@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Wallet, Coins, CreditCard, ArrowDownLeft, ArrowUpRight, Clock, RefreshCw, ShoppingBag } from 'lucide-react';
+import { Wallet, Coins, CreditCard, ArrowDownLeft, ArrowUpRight, Clock, RefreshCw, ShoppingBag, Send, AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import { UserProfile, MemberWallet, WalletTransaction } from '../../types';
 
 interface WalletsRewardsProps {
@@ -12,10 +12,22 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
   const [activeWalletFilter, setActiveWalletFilter] = useState<'ALL' | 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH'>('ALL');
   const [isLoading, setIsLoading] = useState(false);
 
+  // Referral Income Withdrawal Modal State
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [accountHolder, setAccountHolder] = useState(user.bank_holder_name || user.name || '');
+  const [bankName, setBankName] = useState(user.bank_name || '');
+  const [accountNumber, setAccountNumber] = useState(user.bank_account_number || '');
+  const [ifsc, setIfsc] = useState(user.bank_ifsc || '');
+  const [upiId, setUpiId] = useState(user.upi_id || '');
+  const [isSubmittingWd, setIsSubmittingWd] = useState(false);
+  const [wdStatus, setWdStatus] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+
   const fetchWalletData = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/wallets/${user.member_id}`);
+      const cleanMemberId = user.member_id || (user as any).memberId;
+      const res = await fetch(`/api/wallets/${cleanMemberId}`);
       const data = await res.json();
       if (data.success) {
         setWallet(data.wallets);
@@ -30,7 +42,55 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
 
   useEffect(() => {
     fetchWalletData();
-  }, [user.member_id]);
+  }, [user.member_id, (user as any).memberId]);
+
+  const handleWithdrawalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanMemberId = user.member_id || (user as any).memberId;
+    const amt = Number(withdrawAmount);
+
+    if (isNaN(amt) || amt < 500) {
+      setWdStatus({ text: 'Minimum withdrawal amount is ₹500.', type: 'error' });
+      return;
+    }
+
+    if ((wallet?.withdrawalCashBalance || 0) < amt) {
+      setWdStatus({ text: `Insufficient balance. Available: ₹${wallet?.withdrawalCashBalance || 0}`, type: 'error' });
+      return;
+    }
+
+    setIsSubmittingWd(true);
+    setWdStatus(null);
+    try {
+      const res = await fetch('/api/wallets/withdraw-referral-income', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          memberId: cleanMemberId,
+          amount: amt,
+          bankDetails: {
+            accountHolder,
+            bankName,
+            accountNumber,
+            ifsc,
+            upiId
+          }
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setWdStatus({ text: data.result.message || 'Withdrawal request submitted! Awaiting Admin payout approval.', type: 'success' });
+        fetchWalletData();
+        setTimeout(() => setShowWithdrawModal(false), 2000);
+      } else {
+        setWdStatus({ text: data.error || 'Failed to submit withdrawal.', type: 'error' });
+      }
+    } catch (err: any) {
+      setWdStatus({ text: err.message || 'Network error.', type: 'error' });
+    } finally {
+      setIsSubmittingWd(false);
+    }
+  };
 
   const filteredTx = transactions.filter((tx) =>
     activeWalletFilter === 'ALL' ? true : tx.wallet_type === activeWalletFilter
@@ -38,10 +98,17 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
 
   return (
     <div className="space-y-6">
-      {/* 3-WALLET BALANCES CARD GRID */}
+      {/* 3-WALLET BALANCES CARD GRID (CLICKABLE TO OPEN TRANSACTION HISTORY) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* WALLET 1: SHOPPING CASH */}
-        <div className="bg-gradient-to-br from-magizh-800 to-magizh-900 text-white p-6 rounded-3xl shadow-lg border border-magizh-600/30 space-y-3">
+        <div
+          onClick={() => setActiveWalletFilter('SHOPPING_CASH')}
+          className={`cursor-pointer transition-all p-6 rounded-3xl shadow-lg border space-y-3 ${
+            activeWalletFilter === 'SHOPPING_CASH'
+              ? 'bg-gradient-to-br from-magizh-900 to-black text-white ring-4 ring-amber-400 scale-[1.02]'
+              : 'bg-gradient-to-br from-magizh-800 to-magizh-900 text-white border-magizh-600/30 hover:scale-[1.01]'
+          }`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-magizh-200 uppercase tracking-wider">
               Shopping Cash
@@ -53,13 +120,25 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
           <div className="text-2xl sm:text-3xl font-black text-white">
             ₹{(wallet?.shoppingCashBalance || 0).toLocaleString()}
           </div>
-          <p className="text-[11px] text-magizh-200">
-            For retail store purchases, millets, podi & natural living foods.
-          </p>
+          <div className="flex items-center justify-between pt-1">
+            <p className="text-[11px] text-magizh-200">
+              For retail store purchases, podi & health food products.
+            </p>
+          </div>
+          <span className="inline-block text-[10px] font-bold text-amber-300 underline pt-1">
+            {activeWalletFilter === 'SHOPPING_CASH' ? '✓ Showing Shopping Cash Ledger' : 'Click to view Shopping Cash history →'}
+          </span>
         </div>
 
         {/* WALLET 2: MG COIN */}
-        <div className="bg-gradient-to-br from-amber-600 to-amber-700 text-white p-6 rounded-3xl shadow-lg border border-amber-500/30 space-y-3">
+        <div
+          onClick={() => setActiveWalletFilter('MG_COIN')}
+          className={`cursor-pointer transition-all p-6 rounded-3xl shadow-lg border space-y-3 ${
+            activeWalletFilter === 'MG_COIN'
+              ? 'bg-gradient-to-br from-amber-700 to-amber-900 text-white ring-4 ring-amber-300 scale-[1.02]'
+              : 'bg-gradient-to-br from-amber-600 to-amber-700 text-white border-amber-500/30 hover:scale-[1.01]'
+          }`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-amber-200 uppercase tracking-wider">
               MG Coin Balance
@@ -75,10 +154,20 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
           <p className="text-[11px] text-amber-100">
             Earned shopping & membership reward points. Redeemable at checkout.
           </p>
+          <span className="inline-block text-[10px] font-bold text-amber-200 underline pt-1">
+            {activeWalletFilter === 'MG_COIN' ? '✓ Showing MG Coin Ledger' : 'Click to view MG Coin history →'}
+          </span>
         </div>
 
         {/* WALLET 3: WITHDRAWAL CASH */}
-        <div className="bg-gradient-to-br from-darkbrown-800 to-darkbrown-900 text-white p-6 rounded-3xl shadow-lg border border-darkbrown-600/30 space-y-3">
+        <div
+          onClick={() => setActiveWalletFilter('WITHDRAWAL_CASH')}
+          className={`cursor-pointer transition-all p-6 rounded-3xl shadow-lg border space-y-3 ${
+            activeWalletFilter === 'WITHDRAWAL_CASH'
+              ? 'bg-gradient-to-br from-darkbrown-900 to-black text-white ring-4 ring-emerald-400 scale-[1.02]'
+              : 'bg-gradient-to-br from-darkbrown-800 to-darkbrown-900 text-white border-darkbrown-600/30 hover:scale-[1.01]'
+          }`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-cream-300 uppercase tracking-wider">
               Withdrawal Cash
@@ -87,24 +176,69 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
               <CreditCard className="w-5 h-5 text-emerald-400" />
             </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-black text-white">
-            ₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}
+          <div className="text-2xl sm:text-3xl font-black text-white flex items-baseline justify-between">
+            <span>₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowWithdrawModal(true);
+              }}
+              className="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-md flex items-center gap-1 transition-all"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Withdraw ₹</span>
+            </button>
           </div>
           <p className="text-[11px] text-cream-200">
-            Direct referral commissions & seniority incentives. Transferable to bank.
+            Referral commissions & approved incentives. Min withdrawal: ₹500.
           </p>
+          <span className="inline-block text-[10px] font-bold text-emerald-300 underline pt-1">
+            {activeWalletFilter === 'WITHDRAWAL_CASH' ? '✓ Showing Withdrawal Cash Ledger' : 'Click to view Withdrawal Cash history →'}
+          </span>
         </div>
       </div>
 
-      {/* TRANSACTION HISTORY */}
+      {/* WITHDRAWAL CASH ACTION BANNER */}
+      {(wallet?.withdrawalCashBalance || 0) >= 500 ? (
+        <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-emerald-900 font-bold">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span>
+              You have <strong>₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}</strong> available in Referral Income / Withdrawal Cash. Eligible for bank transfer.
+            </span>
+          </div>
+          <button
+            onClick={() => setShowWithdrawModal(true)}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow-xs shrink-0"
+          >
+            Request Bank Withdrawal
+          </button>
+        </div>
+      ) : (
+        <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 flex items-center gap-2 text-xs text-amber-900">
+          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Referral Income Withdrawal requires a minimum balance of <strong>₹500</strong>. Current available balance: <strong>₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}</strong>.
+          </span>
+        </div>
+      )}
+
+      {/* TRANSACTION HISTORY TABLE */}
       <div className="bg-white rounded-3xl border border-cream-200 shadow-sm overflow-hidden p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-cream-200 pb-4">
           <div>
             <h3 className="text-base font-black text-darkbrown-900">
-              Wallet Transaction History
+              {activeWalletFilter === 'ALL'
+                ? 'All Wallets Transaction History'
+                : activeWalletFilter === 'SHOPPING_CASH'
+                ? 'Shopping Cash Transaction History'
+                : activeWalletFilter === 'MG_COIN'
+                ? 'MG Coin Rewards & Redemption History'
+                : 'Withdrawal Cash & Payout History'}
             </h3>
             <p className="text-xs text-gray-500">
-              Complete audit ledger of credits and debits across all three wallets.
+              Full audit trail with credits, debits, transaction references and running balances.
             </p>
           </div>
 
@@ -119,12 +253,12 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
               All
             </button>
             <button
-              onClick={() => setActiveWalletFilter('WITHDRAWAL_CASH')}
+              onClick={() => setActiveWalletFilter('SHOPPING_CASH')}
               className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
-                activeWalletFilter === 'WITHDRAWAL_CASH' ? 'bg-white text-darkbrown-900 shadow-2xs' : 'text-gray-500'
+                activeWalletFilter === 'SHOPPING_CASH' ? 'bg-white text-darkbrown-900 shadow-2xs' : 'text-gray-500'
               }`}
             >
-              Cash
+              Shopping
             </button>
             <button
               onClick={() => setActiveWalletFilter('MG_COIN')}
@@ -134,53 +268,195 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
             >
               MG Coin
             </button>
+            <button
+              onClick={() => setActiveWalletFilter('WITHDRAWAL_CASH')}
+              className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
+                activeWalletFilter === 'WITHDRAWAL_CASH' ? 'bg-white text-darkbrown-900 shadow-2xs' : 'text-gray-500'
+              }`}
+            >
+              Withdrawal Cash
+            </button>
           </div>
         </div>
 
         {filteredTx.length === 0 ? (
           <div className="p-8 text-center text-gray-400">
             <Clock className="w-8 h-8 mx-auto mb-2 text-gray-300" />
-            <p className="text-xs font-bold">No transactions found.</p>
+            <p className="text-xs font-bold">No transactions found for this wallet.</p>
           </div>
         ) : (
-          <div className="divide-y divide-cream-100">
-            {filteredTx.map((tx) => (
-              <div key={tx.tx_id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                      tx.type === 'CREDIT' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
-                    }`}
-                  >
-                    {tx.type === 'CREDIT' ? (
-                      <ArrowDownLeft className="w-4 h-4" />
-                    ) : (
-                      <ArrowUpRight className="w-4 h-4" />
-                    )}
-                  </div>
-                  <div>
-                    <div className="font-bold text-darkbrown-900">{tx.description}</div>
-                    <div className="text-[10px] text-gray-400">
-                      {new Date(tx.created_at).toLocaleString()} • {tx.wallet_type.replace('_', ' ')}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <span
-                    className={`font-black text-sm block ${
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-cream-100 font-bold border-b border-cream-200">
+                <tr>
+                  <th className="p-3">Tx ID</th>
+                  <th className="p-3">Wallet</th>
+                  <th className="p-3">Category</th>
+                  <th className="p-3">Reason / Description</th>
+                  <th className="p-3 text-right">Amount</th>
+                  <th className="p-3 text-right">Balance After</th>
+                  <th className="p-3 text-right">Date & Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-cream-100">
+                {filteredTx.map((tx) => (
+                  <tr key={tx.tx_id} className="hover:bg-cream-50/50">
+                    <td className="p-3 font-mono font-bold text-gray-500">#TX-{tx.tx_id}</td>
+                    <td className="p-3">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        tx.wallet_type === 'SHOPPING_CASH'
+                          ? 'bg-magizh-100 text-magizh-900'
+                          : tx.wallet_type === 'MG_COIN'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-emerald-100 text-emerald-900'
+                      }`}>
+                        {tx.wallet_type.replace('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="p-3 font-bold text-darkbrown-900">{tx.category}</td>
+                    <td className="p-3 text-gray-700">{tx.description}</td>
+                    <td className={`p-3 font-mono font-black text-right ${
                       tx.type === 'CREDIT' ? 'text-emerald-700' : 'text-red-700'
-                    }`}
-                  >
-                    {tx.type === 'CREDIT' ? '+' : '-'}₹{tx.amount.toLocaleString()}
-                  </span>
-                  <span className="text-[10px] text-gray-400">Bal: ₹{tx.balance_after.toLocaleString()}</span>
-                </div>
-              </div>
-            ))}
+                    }`}>
+                      {tx.type === 'CREDIT' ? '+' : '-'}
+                      {tx.wallet_type === 'MG_COIN' ? `${tx.amount} Coins` : `₹${tx.amount.toLocaleString()}`}
+                    </td>
+                    <td className="p-3 font-mono text-gray-600 text-right">
+                      {tx.wallet_type === 'MG_COIN' ? `${tx.balance_after} Coins` : `₹${tx.balance_after.toLocaleString()}`}
+                    </td>
+                    <td className="p-3 text-gray-400 text-[11px] text-right whitespace-nowrap">
+                      {new Date(tx.created_at).toLocaleString()}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
+
+      {/* WITHDRAWAL REQUEST MODAL */}
+      {showWithdrawModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl border border-cream-300 p-6 max-w-lg w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-cream-200 pb-3">
+              <h3 className="text-base font-black text-darkbrown-900 flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-emerald-600" />
+                <span>Referral Income Bank Withdrawal Request</span>
+              </h3>
+              <button onClick={() => setShowWithdrawModal(false)}>
+                <X className="w-5 h-5 text-gray-400 hover:text-gray-600" />
+              </button>
+            </div>
+
+            {wdStatus && (
+              <div
+                className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                  wdStatus.type === 'success'
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-red-50 text-red-800 border border-red-200'
+                }`}
+              >
+                {wdStatus.type === 'success' ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-red-600" />}
+                <span>{wdStatus.text}</span>
+              </div>
+            )}
+
+            <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs">
+              <span className="text-[10px] text-emerald-800 font-bold block uppercase tracking-wider">Available Referral Balance</span>
+              <span className="text-xl font-black text-emerald-900 mt-0.5 block">
+                ₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}
+              </span>
+              <span className="text-[10px] text-gray-500 mt-1 block">
+                Minimum Withdrawal: ₹500 • Direct bank NEFT / IMPS transfer upon Admin approval
+              </span>
+            </div>
+
+            <form onSubmit={handleWithdrawalSubmit} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-darkbrown-900 mb-1">
+                  Withdrawal Amount (Min ₹500) <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="500"
+                  max={wallet?.withdrawalCashBalance || 0}
+                  placeholder="e.g. 500"
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300 font-mono font-bold text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-darkbrown-900 mb-1">Account Holder</label>
+                  <input
+                    type="text"
+                    required
+                    value={accountHolder}
+                    onChange={(e) => setAccountHolder(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-darkbrown-900 mb-1">Bank Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-darkbrown-900 mb-1">Account Number</label>
+                  <input
+                    type="text"
+                    required
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-darkbrown-900 mb-1">IFSC Code</label>
+                  <input
+                    type="text"
+                    required
+                    value={ifsc}
+                    onChange={(e) => setIfsc(e.target.value.toUpperCase())}
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono uppercase"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-darkbrown-900 mb-1">UPI ID (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="name@upi"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmittingWd || (wallet?.withdrawalCashBalance || 0) < 500}
+                className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black shadow-md transition-all disabled:opacity-50"
+              >
+                {isSubmittingWd ? 'Submitting Request...' : 'Submit Referral Income Withdrawal Request'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

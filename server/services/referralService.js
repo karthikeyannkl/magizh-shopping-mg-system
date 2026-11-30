@@ -1,27 +1,33 @@
+import crypto from 'crypto';
 import { getDb, persistDatabase } from '../db.js';
 
 export const referralService = {
-  // 1. Generate Safe, Unique Sequential MG Member ID
+  // 1. Generate Non-Sequential, Secure Random Unique MG Member ID
   generateNextMemberId() {
     const db = getDb();
     if (!db) throw new Error('Database not initialized');
 
-    const res = db.exec("SELECT member_id FROM users WHERE member_id LIKE 'MG%' ORDER BY id DESC");
-    let maxNum = 0;
+    let uniqueId = '';
+    let exists = true;
+    let attempts = 0;
 
-    if (res[0] && res[0].values) {
-      for (const row of res[0].values) {
-        const idStr = row[0];
-        const match = idStr.match(/^MG(\d+)$/i);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          if (num > maxNum) maxNum = num;
-        }
+    while (exists && attempts < 1000) {
+      attempts++;
+      // Secure random 5-digit number (e.g. 09865, 48219)
+      const randomNum = crypto.randomInt(1000, 99999);
+      uniqueId = `MG${String(randomNum).padStart(5, '0')}`;
+      const checkRes = db.exec('SELECT id FROM users WHERE member_id = ?', [uniqueId]);
+      if (!checkRes[0] || !checkRes[0].values || checkRes[0].values.length === 0) {
+        exists = false;
       }
     }
 
-    const nextNum = maxNum + 1;
-    return `MG${String(nextNum).padStart(5, '0')}`;
+    if (exists) {
+      // Fallback if space is exhausted
+      uniqueId = `MG${Date.now().toString().slice(-5)}`;
+    }
+
+    return uniqueId;
   },
 
   // 2. Validate Sponsor ID
@@ -260,6 +266,223 @@ export const referralService = {
         status: activeDirectCount >= 3 ? 'QUALIFIED' : 'IN_PROGRESS',
         isBlocking: false // Tracking and reporting only mode
       }
+    };
+  },
+
+  // ---------------------------------------------------------------------------
+  // ADMIN 7TH MENU: REFERRAL NETWORK & TRACKING REPORTING METHODS
+  // ---------------------------------------------------------------------------
+
+  // Submenu 1: Referral Members (All members with sponsor attribution)
+  getAllReferralMembers() {
+    const db = getDb();
+    if (!db) return [];
+    const res = db.exec(`
+      SELECT 
+        u.member_id, u.name, u.email, u.phone, u.sponsor_id,
+        s.name AS sponsor_name, u.membership_status, u.mg_level,
+        u.created_at, u.membership_activated_at
+      FROM users u
+      LEFT JOIN users s ON UPPER(u.sponsor_id) = UPPER(s.member_id)
+      WHERE u.role = 'USER' AND u.sponsor_id IS NOT NULL AND u.sponsor_id != ''
+      ORDER BY u.id DESC
+    `);
+    if (!res[0]) return [];
+    const cols = res[0].columns;
+    return res[0].values.map(row => {
+      const obj = {};
+      cols.forEach((c, i) => obj[c] = row[i]);
+      return obj;
+    });
+  },
+
+  // Submenu 2: Sponsor Details (All sponsors and their performance)
+  getSponsorDetailsList() {
+    const db = getDb();
+    if (!db) return [];
+    const res = db.exec(`
+      SELECT 
+        s.member_id, s.name, s.email, s.phone, s.membership_status, s.mg_level,
+        COUNT(u.id) AS total_referrals,
+        SUM(CASE WHEN u.membership_status = 'ACTIVE' THEN 1 ELSE 0 END) AS active_referrals,
+        COALESCE(SUM(l.incentive_amount), 0.0) AS total_earned_commission
+      FROM users s
+      JOIN users u ON UPPER(u.sponsor_id) = UPPER(s.member_id)
+      LEFT JOIN four_tier_referral_ledger l ON UPPER(l.beneficiary_member_id) = UPPER(s.member_id)
+      WHERE s.role = 'USER'
+      GROUP BY s.member_id
+      ORDER BY active_referrals DESC, total_referrals DESC
+    `);
+    if (!res[0]) return [];
+    const cols = res[0].columns;
+    return res[0].values.map(row => {
+      const obj = {};
+      cols.forEach((c, i) => obj[c] = row[i]);
+      return obj;
+    });
+  },
+
+  // Submenu 3: Referral Counts Summary
+  getReferralCountsSummary() {
+    const db = getDb();
+    if (!db) return {};
+
+    const totalReferredRes = db.exec("SELECT COUNT(*) FROM users WHERE role = 'USER' AND sponsor_id IS NOT NULL AND sponsor_id != ''");
+    const totalReferred = totalReferredRes[0]?.values[0]?.[0] || 0;
+
+    const activeReferredRes = db.exec("SELECT COUNT(*) FROM users WHERE role = 'USER' AND sponsor_id IS NOT NULL AND sponsor_id != '' AND membership_status = 'ACTIVE'");
+    const activeReferred = activeReferredRes[0]?.values[0]?.[0] || 0;
+
+    const pendingReferredRes = db.exec("SELECT COUNT(*) FROM users WHERE role = 'USER' AND sponsor_id IS NOT NULL AND sponsor_id != '' AND membership_status != 'ACTIVE'");
+    const pendingReferred = pendingReferredRes[0]?.values[0]?.[0] || 0;
+
+    const uniqueSponsorsRes = db.exec("SELECT COUNT(DISTINCT sponsor_id) FROM users WHERE role = 'USER' AND sponsor_id IS NOT NULL AND sponsor_id != ''");
+    const uniqueSponsors = uniqueSponsorsRes[0]?.values[0]?.[0] || 0;
+
+    const totalIncentiveRes = db.exec("SELECT COALESCE(SUM(incentive_amount), 0) FROM four_tier_referral_ledger");
+    const totalIncentiveDisbursed = totalIncentiveRes[0]?.values[0]?.[0] || 0;
+
+    return {
+      totalReferredMembers: totalReferred,
+      activeReferrals: activeReferred,
+      pendingReferrals: pendingReferred,
+      totalActiveSponsors: uniqueSponsors,
+      totalIncentiveDisbursed,
+      averageReferralsPerSponsor: uniqueSponsors > 0 ? (activeReferred / uniqueSponsors).toFixed(1) : '0.0'
+    };
+  },
+
+  // Submenu 4: Referral Income Ledger (4-Tier Audit Ledger)
+  getReferralIncomeLedger(limit = 100) {
+    const db = getDb();
+    if (!db) return [];
+    const res = db.exec(`
+      SELECT 
+        l.transaction_id AS id, l.transaction_id, l.source_activation_id, l.new_member_id, nu.name AS new_member_name,
+        l.beneficiary_member_id, bu.name AS beneficiary_name,
+        l.referral_tier, l.incentive_amount, l.commission_status, l.created_at
+      FROM four_tier_referral_ledger l
+      LEFT JOIN users nu ON UPPER(nu.member_id) = UPPER(l.new_member_id)
+      LEFT JOIN users bu ON UPPER(bu.member_id) = UPPER(l.beneficiary_member_id)
+      ORDER BY l.transaction_id DESC
+      LIMIT ?
+    `, [limit]);
+    if (!res[0]) return [];
+    const cols = res[0].columns;
+    return res[0].values.map(row => {
+      const obj = {};
+      cols.forEach((c, i) => obj[c] = row[i]);
+      return obj;
+    });
+  },
+
+  // Submenu 5: Level-wise Referral Report (L1:3, L2:6, L3:9, L4:12, L5:15, L6:18, L7:Config)
+  getLevelwiseReferralReport() {
+    const db = getDb();
+    if (!db) return [];
+
+    const thresholds = [
+      { level: 1, name: 'Level 1 (Entry)', requiredReferrals: 3 },
+      { level: 2, name: 'Level 2 (Bronze)', requiredReferrals: 6 },
+      { level: 3, name: 'Level 3 (Silver)', requiredReferrals: 9 },
+      { level: 4, name: 'Level 4 (Gold)', requiredReferrals: 12 },
+      { level: 5, name: 'Level 5 (Diamond)', requiredReferrals: 15 },
+      { level: 6, name: 'Level 6 (Crown)', requiredReferrals: 18 },
+      { level: 7, name: 'Level 7 (Ambassador)', requiredReferrals: 21 }
+    ];
+
+    return thresholds.map(t => {
+      // Members currently enrolled in this level
+      const enrolledRes = db.exec('SELECT COUNT(*) FROM member_seniority_queue WHERE level_number = ?', [t.level]);
+      const totalEnrolledInLevel = enrolledRes[0]?.values[0]?.[0] || 0;
+
+      // Members who have achieved this referral threshold
+      const achievedRes = db.exec(`
+        SELECT COUNT(*) FROM (
+          SELECT sponsor_id, COUNT(*) AS active_count
+          FROM users
+          WHERE membership_status = 'ACTIVE' AND sponsor_id IS NOT NULL AND sponsor_id != ''
+          GROUP BY sponsor_id
+          HAVING active_count >= ?
+        )
+      `, [t.requiredReferrals]);
+      const membersAchievedThreshold = achievedRes[0]?.values[0]?.[0] || 0;
+
+      return {
+        levelNumber: t.level,
+        levelName: t.name,
+        requiredReferrals: t.requiredReferrals,
+        totalEnrolledInLevel,
+        membersAchievedThreshold
+      };
+    });
+  },
+
+  // Submenu 6: Pending vs Approved Referral Details
+  getPendingVsApprovedReferrals() {
+    const db = getDb();
+    if (!db) return { pending: [], approved: [] };
+
+    const fetchList = (status) => {
+      const res = db.exec(`
+        SELECT 
+          u.member_id, u.name, u.email, u.phone, u.sponsor_id,
+          s.name AS sponsor_name, u.membership_status, u.created_at
+        FROM users u
+        LEFT JOIN users s ON UPPER(u.sponsor_id) = UPPER(s.member_id)
+        WHERE u.role = 'USER' AND u.sponsor_id IS NOT NULL AND u.sponsor_id != ''
+          AND ${status === 'ACTIVE' ? "u.membership_status = 'ACTIVE'" : "u.membership_status != 'ACTIVE'"}
+        ORDER BY u.id DESC
+        LIMIT 50
+      `);
+      if (!res[0]) return [];
+      const cols = res[0].columns;
+      return res[0].values.map(row => {
+        const obj = {};
+        cols.forEach((c, i) => obj[c] = row[i]);
+        return obj;
+      });
+    };
+
+    return {
+      pending: fetchList('PENDING'),
+      approved: fetchList('ACTIVE')
+    };
+  },
+
+  // Submenu 7: Member-wise Search (Direct search of any member's referral genealogy)
+  searchMemberReferralTree(query) {
+    const db = getDb();
+    if (!db) return null;
+    const cleanQ = (query || '').trim().toUpperCase();
+    if (!cleanQ) return null;
+
+    const userRes = db.exec(`
+      SELECT id, member_id, name, email, phone, sponsor_id, membership_status, mg_level, created_at
+      FROM users
+      WHERE UPPER(member_id) = ? OR UPPER(email) = ? OR phone = ?
+    `, [cleanQ, cleanQ.toLowerCase(), cleanQ]);
+
+    if (!userRes[0] || !userRes[0].values[0]) {
+      return null;
+    }
+
+    const [id, member_id, name, email, phone, sponsor_id, status, level, created_at] = userRes[0].values[0];
+
+    // Get sponsor name if any
+    let sponsorName = 'None (Direct Root)';
+    if (sponsor_id) {
+      const spRes = db.exec('SELECT name FROM users WHERE UPPER(member_id) = ?', [sponsor_id.toUpperCase()]);
+      if (spRes[0] && spRes[0].values[0]) {
+        sponsorName = spRes[0].values[0][0];
+      }
+    }
+
+    const summary = this.getReferralSummary(member_id);
+
+    return {
+      profile: { id, member_id, name, email, phone, sponsor_id, sponsor_name: sponsorName, status, level, created_at },
+      summary
     };
   }
 };

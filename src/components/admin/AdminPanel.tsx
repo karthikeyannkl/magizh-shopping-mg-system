@@ -25,7 +25,8 @@ import {
   DollarSign,
   ShieldCheck,
   Building,
-  Menu
+  Menu,
+  Clock
 } from 'lucide-react';
 import {
   MembershipApplication,
@@ -40,7 +41,7 @@ export const AdminPanel: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTab>(() => {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('tab');
-      if (param && ['dashboard', 'approvals', 'members', 'leveltracking', 'payouts', 'levels', 'solvency', 'wallets', 'audit', 'settings'].includes(param)) {
+      if (param && ['dashboard', 'approvals', 'members', 'leveltracking', 'payouts', 'levels', 'referrals', 'solvency', 'wallets', 'audit', 'settings'].includes(param)) {
         return param as AdminTab;
       }
     }
@@ -84,7 +85,26 @@ export const AdminPanel: React.FC = () => {
     reason: ''
   });
 
-  // Wallet adjustment modal
+  // Wallet adjustment verified member search
+  const [searchMemberInput, setSearchMemberInput] = useState('');
+  const [verifiedMember, setVerifiedMember] = useState<any | null>(null);
+  const [isSearchingMember, setIsSearchingMember] = useState(false);
+  const [searchMemberError, setSearchMemberError] = useState<string | null>(null);
+
+  // 7th Menu: Referral Network & Tracking states
+  const [referralSubmenu, setReferralSubmenu] = useState<
+    'members' | 'sponsors' | 'counts' | 'income' | 'levelreport' | 'pendingapproved' | 'search'
+  >('members');
+  const [refOverview, setRefOverview] = useState<any>(null);
+  const [refMembers, setRefMembers] = useState<any[]>([]);
+  const [refSponsors, setRefSponsors] = useState<any[]>([]);
+  const [refIncomeLedger, setRefIncomeLedger] = useState<any[]>([]);
+  const [refLevelReport, setRefLevelReport] = useState<any[]>([]);
+  const [refPendingApproved, setRefPendingApproved] = useState<{ pending: any[]; approved: any[] }>({ pending: [], approved: [] });
+  const [refTreeQuery, setRefTreeQuery] = useState('');
+  const [refTreeResult, setRefTreeResult] = useState<any | null>(null);
+  const [isSearchingTree, setIsSearchingTree] = useState(false);
+  const [isRefLoading, setIsRefLoading] = useState(false);
   const [adjMemberId, setAdjMemberId] = useState('');
   const [adjWalletType, setAdjWalletType] = useState<'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH'>('MG_COIN');
   const [adjType, setAdjType] = useState<'CREDIT' | 'DEBIT'>('CREDIT');
@@ -178,11 +198,80 @@ export const AdminPanel: React.FC = () => {
 
   const fetchPaymentConfig = async () => {
     try {
-      const res = await fetch('/api/membership/payment-config');
+      const res = await fetch('/api/admin/payment-config');
       const data = await res.json();
-      if (data.success) setPaymentConfig(data.config);
+      if (data.success && data.config) setPaymentConfig(data.config);
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const fetchReferralData = async () => {
+    setIsRefLoading(true);
+    try {
+      const [ovRes, memRes, spRes, incRes, lvlRes, paRes] = await Promise.all([
+        fetch('/api/admin/referrals/overview').then(r => r.json()),
+        fetch('/api/admin/referrals/members').then(r => r.json()),
+        fetch('/api/admin/referrals/sponsors').then(r => r.json()),
+        fetch('/api/admin/referrals/income-ledger').then(r => r.json()),
+        fetch('/api/admin/referrals/level-report').then(r => r.json()),
+        fetch('/api/admin/referrals/pending-vs-approved').then(r => r.json())
+      ]);
+      if (ovRes.success) setRefOverview(ovRes.stats);
+      if (memRes.success) setRefMembers(memRes.members || []);
+      if (spRes.success) setRefSponsors(spRes.sponsors || []);
+      if (incRes.success) setRefIncomeLedger(incRes.ledger || []);
+      if (lvlRes.success) setRefLevelReport(lvlRes.report || []);
+      if (paRes.success) setRefPendingApproved({ pending: paRes.pending || [], approved: paRes.approved || [] });
+    } catch (err) {
+      console.error('Failed to load referral report data:', err);
+    } finally {
+      setIsRefLoading(false);
+    }
+  };
+
+  const handleVerifyMember = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!searchMemberInput.trim()) {
+      setSearchMemberError('Please enter a Member ID');
+      return;
+    }
+    setIsSearchingMember(true);
+    setSearchMemberError(null);
+    setVerifiedMember(null);
+    try {
+      const res = await fetch(`/api/user/verify-for-adjustment/${encodeURIComponent(searchMemberInput.trim().toUpperCase())}`);
+      const data = await res.json();
+      if (data.success && data.member) {
+        setVerifiedMember(data.member);
+        setAdjMemberId(data.member.memberId);
+      } else {
+        setSearchMemberError(data.error || 'Member Not Found');
+      }
+    } catch (err: any) {
+      setSearchMemberError(err.message || 'Error searching member');
+    } finally {
+      setIsSearchingMember(false);
+    }
+  };
+
+  const handleSearchTree = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refTreeQuery.trim()) return;
+    setIsSearchingTree(true);
+    setRefTreeResult(null);
+    try {
+      const res = await fetch(`/api/admin/referrals/search/${encodeURIComponent(refTreeQuery.trim().toUpperCase())}`);
+      const data = await res.json();
+      if (data.success && data.result) {
+        setRefTreeResult(data.result);
+      } else {
+        setStatusMessage({ text: data.error || 'Member not found in referral genealogy.', type: 'error' });
+      }
+    } catch (err: any) {
+      setStatusMessage({ text: err.message || 'Search failed', type: 'error' });
+    } finally {
+      setIsSearchingTree(false);
     }
   };
 
@@ -201,6 +290,7 @@ export const AdminPanel: React.FC = () => {
     else if (activeTab === 'leveltracking') fetchQueueData(selectedLevel);
     else if (activeTab === 'payouts') fetchWithdrawals();
     else if (activeTab === 'levels') fetchLevels();
+    else if (activeTab === 'referrals') fetchReferralData();
     else if (activeTab === 'audit') fetchAuditLogs();
     else if (activeTab === 'settings') fetchPaymentConfig();
   }, [activeTab, selectedLevel, appFilter]);
@@ -863,82 +953,582 @@ export const AdminPanel: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 8: WALLET ADJUSTMENTS */}
-        {activeTab === 'wallets' && (
-          <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-4 max-w-xl">
-            <h3 className="text-base font-black text-darkbrown-900">Manual MG Coin & Wallet Adjustments</h3>
-            <p className="text-xs text-gray-500">Credit or debit Shopping Cash, MG Coins or Cash Wallets with audit logging.</p>
-
-            <form onSubmit={handleAdjustWallet} className="space-y-3 text-xs">
+        {/* TAB 7: REFERRAL NETWORK & TRACKING (7TH MENU WITH 7 SUBMENUS) */}
+        {activeTab === 'referrals' && (
+          <div className="space-y-6">
+            <div className="bg-gradient-to-r from-purple-900 to-indigo-950 p-6 rounded-3xl text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4 border border-purple-500/30">
               <div>
-                <label className="block font-bold text-darkbrown-900 mb-1">Target Member ID (e.g. MG00001)</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="MG00001"
-                  value={adjMemberId}
-                  onChange={(e) => setAdjMemberId(e.target.value.toUpperCase())}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300 font-mono font-bold uppercase"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-darkbrown-900 mb-1">Wallet Type</label>
-                  <select
-                    value={adjWalletType}
-                    onChange={(e) => setAdjWalletType(e.target.value as any)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300 font-bold"
-                  >
-                    <option value="MG_COIN">MG Coin</option>
-                    <option value="SHOPPING_CASH">Shopping Cash</option>
-                    <option value="WITHDRAWAL_CASH">Withdrawal Cash</option>
-                  </select>
+                <div className="flex items-center gap-2">
+                  <span className="p-2 rounded-xl bg-purple-500/20 text-purple-300 border border-purple-400/30">
+                    <Users className="w-6 h-6" />
+                  </span>
+                  <h2 className="text-xl md:text-2xl font-black text-white tracking-tight">
+                    7. Referral Network & Tracking Console
+                  </h2>
                 </div>
-
-                <div>
-                  <label className="block font-bold text-darkbrown-900 mb-1">Action Type</label>
-                  <select
-                    value={adjType}
-                    onChange={(e) => setAdjType(e.target.value as any)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300 font-bold"
-                  >
-                    <option value="CREDIT">CREDIT (+)</option>
-                    <option value="DEBIT">DEBIT (-)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-darkbrown-900 mb-1">Amount</label>
-                <input
-                  type="number"
-                  required
-                  placeholder="Amount"
-                  value={adjAmount}
-                  onChange={(e) => setAdjAmount(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-darkbrown-900 mb-1">Audit Description / Reason</label>
-                <input
-                  type="text"
-                  placeholder="Reason for adjustment"
-                  value={adjDescription}
-                  onChange={(e) => setAdjDescription(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300"
-                />
+                <p className="text-xs md:text-sm text-purple-200 mt-1">
+                  Complete 7-Report Suite: Direct Referrals, Sponsor Genealogy, 4-Tier Commissions & Network Search
+                </p>
               </div>
 
               <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-md"
+                onClick={fetchReferralData}
+                disabled={isRefLoading}
+                className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white self-start md:self-auto transition-colors flex items-center gap-1.5 text-xs font-bold"
               >
-                Execute Wallet Adjustment
+                <RefreshCw className={`w-4 h-4 ${isRefLoading ? 'animate-spin' : ''}`} />
+                <span>{isRefLoading ? 'Refreshing...' : 'Refresh Reports'}</span>
               </button>
-            </form>
+            </div>
+
+            {/* 7 SUBMENU NAVIGATION TABS */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-cream-200">
+              {[
+                { id: 'members', label: '1. Referral Members' },
+                { id: 'sponsors', label: '2. Sponsor Details' },
+                { id: 'counts', label: '3. Referral Counts' },
+                { id: 'income', label: '4. Referral Income' },
+                { id: 'levelreport', label: '5. Level-wise Report' },
+                { id: 'pendingapproved', label: '6. Pending / Approved' },
+                { id: 'search', label: '7. Member-wise Search' }
+              ].map((sub) => (
+                <button
+                  key={sub.id}
+                  onClick={() => setReferralSubmenu(sub.id as any)}
+                  className={`px-4 py-2 rounded-2xl text-xs font-black whitespace-nowrap transition-all ${
+                    referralSubmenu === sub.id
+                      ? 'bg-purple-900 text-purple-200 shadow-md ring-2 ring-purple-500'
+                      : 'bg-white text-gray-700 hover:bg-cream-100 border border-cream-200'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+
+            {/* SUBMENU 1: REFERRAL MEMBERS */}
+            {referralSubmenu === 'members' && (
+              <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-black text-darkbrown-900">Referral Members Directory</h3>
+                  <span className="text-xs font-bold px-3 py-1 rounded-full bg-purple-100 text-purple-900">
+                    Total: {refMembers.length} Referred Members
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-cream-100 text-darkbrown-900 font-black border-b border-cream-200">
+                      <tr>
+                        <th className="p-3">Member ID</th>
+                        <th className="p-3">Member Name</th>
+                        <th className="p-3">Phone</th>
+                        <th className="p-3">Sponsor ID</th>
+                        <th className="p-3">Sponsor Name</th>
+                        <th className="p-3">Level</th>
+                        <th className="p-3">Status</th>
+                        <th className="p-3">Joined Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-cream-200">
+                      {refMembers.length === 0 ? (
+                        <tr><td colSpan={8} className="p-6 text-center text-gray-400">No referral members found.</td></tr>
+                      ) : (
+                        refMembers.map((m) => (
+                          <tr key={m.member_id} className="hover:bg-cream-50/50">
+                            <td className="p-3 font-mono font-bold text-amber-800">{m.member_id}</td>
+                            <td className="p-3 font-bold text-darkbrown-900">{m.name}</td>
+                            <td className="p-3 font-mono text-gray-600">{m.phone}</td>
+                            <td className="p-3 font-mono font-bold text-purple-700">{m.sponsor_id}</td>
+                            <td className="p-3 text-gray-700">{m.sponsor_name || 'N/A'}</td>
+                            <td className="p-3">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">
+                                Level {m.mg_level}
+                              </span>
+                            </td>
+                            <td className="p-3">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                m.membership_status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                              }`}>
+                                {m.membership_status}
+                              </span>
+                            </td>
+                            <td className="p-3 text-gray-500">{new Date(m.created_at).toLocaleDateString()}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* SUBMENU 2: SPONSOR DETAILS */}
+            {referralSubmenu === 'sponsors' && (
+              <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-black text-darkbrown-900">Sponsor Performance Details</h3>
+                  <span className="text-xs font-bold px-3 py-1 rounded-full bg-purple-100 text-purple-900">
+                    {refSponsors.length} Active Sponsors
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-cream-100 text-darkbrown-900 font-black border-b border-cream-200">
+                      <tr>
+                        <th className="p-3">Sponsor ID</th>
+                        <th className="p-3">Sponsor Name</th>
+                        <th className="p-3">Contact</th>
+                        <th className="p-3">Total Referrals</th>
+                        <th className="p-3">Active Referrals</th>
+                        <th className="p-3">Total Commission Earned</th>
+                        <th className="p-3">Level</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-cream-200">
+                      {refSponsors.length === 0 ? (
+                        <tr><td colSpan={7} className="p-6 text-center text-gray-400">No active sponsors found.</td></tr>
+                      ) : (
+                        refSponsors.map((s) => (
+                          <tr key={s.member_id} className="hover:bg-cream-50/50">
+                            <td className="p-3 font-mono font-bold text-amber-800">{s.member_id}</td>
+                            <td className="p-3 font-bold text-darkbrown-900">{s.name}</td>
+                            <td className="p-3 font-mono text-gray-600">{s.phone}</td>
+                            <td className="p-3 font-bold">{s.total_referrals}</td>
+                            <td className="p-3 font-bold text-emerald-700">{s.active_referrals} Active</td>
+                            <td className="p-3 font-mono font-black text-purple-800">₹{Number(s.total_earned_commission || 0).toLocaleString()}</td>
+                            <td className="p-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900">Level {s.mg_level}</span></td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* SUBMENU 3: REFERRAL COUNTS */}
+            {referralSubmenu === 'counts' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                  <div className="bg-white p-5 rounded-2xl border border-cream-200 shadow-2xs">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase">Total Referred Members</span>
+                    <span className="text-2xl font-black text-darkbrown-900 mt-1 block">
+                      {refOverview?.totalReferredMembers || 0}
+                    </span>
+                    <span className="text-[10px] text-gray-400 mt-1 block">With sponsor attribution</span>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-2xl border border-cream-200 shadow-2xs">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase">Active Referrals</span>
+                    <span className="text-2xl font-black text-emerald-700 mt-1 block">
+                      {refOverview?.activeReferrals || 0}
+                    </span>
+                    <span className="text-[10px] text-emerald-600 font-bold mt-1 block">Approved & Active Members</span>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-2xl border border-cream-200 shadow-2xs">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase">Pending Referrals</span>
+                    <span className="text-2xl font-black text-amber-700 mt-1 block">
+                      {refOverview?.pendingReferrals || 0}
+                    </span>
+                    <span className="text-[10px] text-amber-600 font-bold mt-1 block">Awaiting ₹1,100 Approval</span>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-2xl border border-cream-200 shadow-2xs">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase">Unique Sponsors</span>
+                    <span className="text-2xl font-black text-purple-800 mt-1 block">
+                      {refOverview?.totalActiveSponsors || 0}
+                    </span>
+                    <span className="text-[10px] text-gray-400 mt-1 block">Members sharing referral links</span>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-2xl border border-cream-200 shadow-2xs">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase">Total Referral Commission</span>
+                    <span className="text-2xl font-black text-emerald-700 mt-1 block">
+                      ₹{Number(refOverview?.totalIncentiveDisbursed || 0).toLocaleString()}
+                    </span>
+                    <span className="text-[10px] text-emerald-600 font-bold mt-1 block">Paid across 4 Tiers</span>
+                  </div>
+
+                  <div className="bg-white p-5 rounded-2xl border border-cream-200 shadow-2xs">
+                    <span className="text-[10px] font-bold text-gray-500 uppercase">Average Per Sponsor</span>
+                    <span className="text-2xl font-black text-amber-900 mt-1 block">
+                      {refOverview?.averageReferralsPerSponsor || '0.0'}
+                    </span>
+                    <span className="text-[10px] text-gray-400 mt-1 block">Active referrals / sponsor</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SUBMENU 4: REFERRAL INCOME LEDGER */}
+            {referralSubmenu === 'income' && (
+              <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-base font-black text-darkbrown-900">4-Tier Referral Commission Ledger</h3>
+                    <p className="text-xs text-gray-500">Tier 1: ₹100 • Tier 2: ₹50 • Tier 3: ₹25 • Tier 4: ₹25</p>
+                  </div>
+                  <span className="text-xs font-bold px-3 py-1 rounded-full bg-purple-100 text-purple-900">
+                    {refIncomeLedger.length} Ledger Entries
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-cream-100 text-darkbrown-900 font-black border-b border-cream-200">
+                      <tr>
+                        <th className="p-3">Tx ID</th>
+                        <th className="p-3">Activation Reference</th>
+                        <th className="p-3">Source Member</th>
+                        <th className="p-3">Beneficiary Sponsor</th>
+                        <th className="p-3">Referral Tier</th>
+                        <th className="p-3">Amount</th>
+                        <th className="p-3">Status</th>
+                        <th className="p-3">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-cream-200">
+                      {refIncomeLedger.length === 0 ? (
+                        <tr><td colSpan={8} className="p-6 text-center text-gray-400">No referral commission entries found.</td></tr>
+                      ) : (
+                        refIncomeLedger.map((row) => (
+                          <tr key={row.id} className="hover:bg-cream-50/50">
+                            <td className="p-3 font-mono font-bold">#{row.id}</td>
+                            <td className="p-3 font-mono text-gray-500">{row.source_activation_id}</td>
+                            <td className="p-3 font-mono font-bold text-amber-800">{row.new_member_id} ({row.new_member_name || 'Member'})</td>
+                            <td className="p-3 font-mono font-bold text-purple-800">{row.beneficiary_member_id} ({row.beneficiary_name || 'Sponsor'})</td>
+                            <td className="p-3">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800">
+                                Tier {row.referral_tier}
+                              </span>
+                            </td>
+                            <td className="p-3 font-mono font-black text-emerald-700">₹{row.incentive_amount}</td>
+                            <td className="p-3"><span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">{row.commission_status}</span></td>
+                            <td className="p-3 text-gray-500">{new Date(row.created_at).toLocaleString()}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* SUBMENU 5: LEVEL-WISE REFERRAL REPORT */}
+            {referralSubmenu === 'levelreport' && (
+              <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-4">
+                <div>
+                  <h3 className="text-base font-black text-darkbrown-900">Level-wise Referral Requirements & Progress</h3>
+                  <p className="text-xs text-gray-500">Monitoring members achieving referral requirements for each level (L1:3, L2:6, L3:9, L4:12, L5:15, L6:18, L7:21)</p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-cream-100 text-darkbrown-900 font-black border-b border-cream-200">
+                      <tr>
+                        <th className="p-3">Level</th>
+                        <th className="p-3">Level Name</th>
+                        <th className="p-3">Required Active Referrals</th>
+                        <th className="p-3">Members Currently in Level</th>
+                        <th className="p-3">Members Achieved Threshold</th>
+                        <th className="p-3">Compliance Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-cream-200">
+                      {refLevelReport.map((lvl) => (
+                        <tr key={lvl.levelNumber} className="hover:bg-cream-50/50">
+                          <td className="p-3 font-mono font-bold text-amber-800">Level {lvl.levelNumber}</td>
+                          <td className="p-3 font-bold text-darkbrown-900">{lvl.levelName}</td>
+                          <td className="p-3 font-mono font-black text-purple-700">{lvl.requiredReferrals} Referrals</td>
+                          <td className="p-3 font-bold">{lvl.totalEnrolledInLevel} enrolled</td>
+                          <td className="p-3 font-black text-emerald-700">{lvl.membersAchievedThreshold} qualified</td>
+                          <td className="p-3">
+                            <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
+                              Active Policy
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* SUBMENU 6: PENDING VS APPROVED REFERRALS */}
+            {referralSubmenu === 'pendingapproved' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-3">
+                  <div className="flex items-center justify-between border-b border-cream-200 pb-3">
+                    <h3 className="text-base font-black text-amber-900 flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-amber-600" />
+                      <span>Pending Referrals ({refPendingApproved.pending.length})</span>
+                    </h3>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                      Awaiting Payment Approval
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto max-h-96">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-cream-100 font-bold border-b border-cream-200">
+                        <tr>
+                          <th className="p-2">Member</th>
+                          <th className="p-2">Sponsor</th>
+                          <th className="p-2">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-cream-200">
+                        {refPendingApproved.pending.length === 0 ? (
+                          <tr><td colSpan={3} className="p-4 text-center text-gray-400">No pending referrals.</td></tr>
+                        ) : (
+                          refPendingApproved.pending.map((m) => (
+                            <tr key={m.member_id}>
+                              <td className="p-2 font-mono font-bold text-darkbrown-900">{m.member_id} ({m.name})</td>
+                              <td className="p-2 font-mono text-purple-800">{m.sponsor_id}</td>
+                              <td className="p-2"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">{m.membership_status}</span></td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-3">
+                  <div className="flex items-center justify-between border-b border-cream-200 pb-3">
+                    <h3 className="text-base font-black text-emerald-900 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      <span>Approved Active Referrals ({refPendingApproved.approved.length})</span>
+                    </h3>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      Active In Queue
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto max-h-96">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-cream-100 font-bold border-b border-cream-200">
+                        <tr>
+                          <th className="p-2">Member</th>
+                          <th className="p-2">Sponsor</th>
+                          <th className="p-2">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-cream-200">
+                        {refPendingApproved.approved.length === 0 ? (
+                          <tr><td colSpan={3} className="p-4 text-center text-gray-400">No approved referrals yet.</td></tr>
+                        ) : (
+                          refPendingApproved.approved.map((m) => (
+                            <tr key={m.member_id}>
+                              <td className="p-2 font-mono font-bold text-darkbrown-900">{m.member_id} ({m.name})</td>
+                              <td className="p-2 font-mono text-purple-800">{m.sponsor_id}</td>
+                              <td className="p-2"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">ACTIVE</span></td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SUBMENU 7: MEMBER-WISE SEARCH */}
+            {referralSubmenu === 'search' && (
+              <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-6">
+                <div>
+                  <h3 className="text-base font-black text-darkbrown-900">Member Referral Genealogy Search</h3>
+                  <p className="text-xs text-gray-500">Search any Member ID or email to view their direct sponsor and full 4-tier referral team breakdown.</p>
+                </div>
+
+                <form onSubmit={handleSearchTree} className="flex gap-2 max-w-lg">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter Member ID (e.g. MG00001)"
+                    value={refTreeQuery}
+                    onChange={(e) => setRefTreeQuery(e.target.value.toUpperCase())}
+                    className="flex-1 px-4 py-2.5 rounded-xl border border-cream-300 font-mono font-bold text-xs uppercase"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSearchingTree}
+                    className="px-5 py-2.5 rounded-xl bg-purple-900 hover:bg-purple-950 text-white font-bold text-xs shadow-md"
+                  >
+                    {isSearchingTree ? 'Searching...' : 'Search Tree'}
+                  </button>
+                </form>
+
+                {refTreeResult && (
+                  <div className="space-y-4 pt-2">
+                    <div className="p-4 bg-purple-50 rounded-2xl border border-purple-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div><span className="text-[10px] font-bold text-gray-500 uppercase block">Member</span><span className="font-mono font-black text-darkbrown-900">{refTreeResult.profile.member_id} ({refTreeResult.profile.name})</span></div>
+                      <div><span className="text-[10px] font-bold text-gray-500 uppercase block">Sponsor</span><span className="font-mono font-black text-purple-800">{refTreeResult.profile.sponsor_id || 'Root'} ({refTreeResult.profile.sponsor_name})</span></div>
+                      <div><span className="text-[10px] font-bold text-gray-500 uppercase block">Direct Referrals</span><span className="font-black text-emerald-700">{refTreeResult.summary.directReferralsCount} Total ({refTreeResult.summary.activeDirectCount} Active)</span></div>
+                      <div><span className="text-[10px] font-bold text-gray-500 uppercase block">Total Earned</span><span className="font-mono font-black text-emerald-800">₹{refTreeResult.summary.totalReferralEarnings}</span></div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      {[1, 2, 3, 4].map((tier) => (
+                        <div key={tier} className="p-4 rounded-2xl bg-cream-50 border border-cream-200 text-xs">
+                          <span className="text-[10px] font-black uppercase tracking-wider block text-purple-800">
+                            Tier {tier} Network
+                          </span>
+                          <span className="text-xl font-black mt-1 block">
+                            {refTreeResult.summary.network[tier]?.length || 0} Members
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 8: WALLET ADJUSTMENTS (SEARCH MEMBER ID FIRST) */}
+        {activeTab === 'wallets' && (
+          <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-4 max-w-xl">
+            <div>
+              <h3 className="text-base font-black text-darkbrown-900">Manual MG Coin & Wallet Adjustments</h3>
+              <p className="text-xs text-gray-500">Search and verify Member ID before applying credit or debit adjustments.</p>
+            </div>
+
+            {/* STEP 1: MEMBER SEARCH */}
+            <div className="p-4 bg-cream-50 rounded-2xl border border-cream-200 space-y-3">
+              <label className="block text-xs font-black text-darkbrown-900">
+                Step 1: Search & Confirm Member ID
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="e.g. MG00001"
+                  value={searchMemberInput}
+                  onChange={(e) => {
+                    setSearchMemberInput(e.target.value.toUpperCase());
+                    setSearchMemberError(null);
+                  }}
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-cream-300 font-mono font-bold text-xs uppercase"
+                />
+                <button
+                  type="button"
+                  onClick={handleVerifyMember}
+                  disabled={isSearchingMember}
+                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-md transition-all disabled:opacity-50"
+                >
+                  {isSearchingMember ? 'Searching...' : 'Search Member'}
+                </button>
+              </div>
+
+              {searchMemberError && (
+                <div className="p-3 rounded-xl bg-red-50 text-red-800 border border-red-200 text-xs font-bold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>{searchMemberError}</span>
+                </div>
+              )}
+
+              {verifiedMember && (
+                <div className="p-3.5 bg-white rounded-xl border border-emerald-400 shadow-xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="font-black text-darkbrown-900 text-sm">{verifiedMember.name}</span>
+                      <span className="font-mono text-xs text-amber-800 ml-2 font-bold">({verifiedMember.memberId})</span>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                      ✓ Confirmed ({verifiedMember.status})
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-gray-600 grid grid-cols-2 gap-2">
+                    <div><strong>Email:</strong> {verifiedMember.email}</div>
+                    <div><strong>Current Level:</strong> Level {verifiedMember.level}</div>
+                  </div>
+                  <div className="pt-2 border-t border-cream-200 grid grid-cols-3 gap-2 text-[10px] font-bold text-center">
+                    <div className="bg-cream-50 p-2 rounded-lg border border-cream-200">
+                      <span className="text-gray-500 block">Shopping Cash</span>
+                      <span className="font-black text-darkbrown-900 text-xs mt-0.5 block">₹{verifiedMember.wallets.shoppingCash.toLocaleString()}</span>
+                    </div>
+                    <div className="bg-amber-50 p-2 rounded-lg border border-amber-200">
+                      <span className="text-amber-800 block">MG Coin</span>
+                      <span className="font-black text-amber-900 text-xs mt-0.5 block">{verifiedMember.wallets.mgCoin.toLocaleString()}</span>
+                    </div>
+                    <div className="bg-emerald-50 p-2 rounded-lg border border-emerald-200">
+                      <span className="text-emerald-800 block">Withdrawal Cash</span>
+                      <span className="font-black text-emerald-900 text-xs mt-0.5 block">₹{verifiedMember.wallets.withdrawalCash.toLocaleString()}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* STEP 2: ADJUSTMENT FORM (UNLOCKED ONLY AFTER VERIFICATION) */}
+            {verifiedMember ? (
+              <form onSubmit={handleAdjustWallet} className="space-y-3 text-xs pt-2">
+                <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold">
+                  Target Member Confirmed: <strong>{verifiedMember.name}</strong> ({verifiedMember.memberId})
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-darkbrown-900 mb-1">Wallet Type</label>
+                    <select
+                      value={adjWalletType}
+                      onChange={(e) => setAdjWalletType(e.target.value as any)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300 font-bold bg-white"
+                    >
+                      <option value="MG_COIN">MG Coin</option>
+                      <option value="SHOPPING_CASH">Shopping Cash</option>
+                      <option value="WITHDRAWAL_CASH">Withdrawal Cash</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-darkbrown-900 mb-1">Action Type</label>
+                    <select
+                      value={adjType}
+                      onChange={(e) => setAdjType(e.target.value as any)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300 font-bold bg-white"
+                    >
+                      <option value="CREDIT">CREDIT (+)</option>
+                      <option value="DEBIT">DEBIT (-)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-darkbrown-900 mb-1">Amount</label>
+                  <input
+                    type="number"
+                    required
+                    placeholder="Enter amount"
+                    value={adjAmount}
+                    onChange={(e) => setAdjAmount(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300 font-mono font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-darkbrown-900 mb-1">Audit Description / Reason <span className="text-red-500">*</span></label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Reason for adjustment"
+                    value={adjDescription}
+                    onChange={(e) => setAdjDescription(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-cream-300"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-md transition-all"
+                >
+                  Execute Wallet Adjustment
+                </button>
+              </form>
+            ) : (
+              <div className="p-4 rounded-2xl bg-cream-50 text-gray-500 text-center text-xs font-medium border border-cream-200">
+                🔒 Search and verify Member ID above to unlock wallet adjustment options.
+              </div>
+            )}
           </div>
         )}
 
@@ -975,82 +1565,328 @@ export const AdminPanel: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 10: SETTINGS */}
+        {/* TAB 10: SETTINGS (TWO BANK ACCOUNTS & PRIMARY SELECTION) */}
         {activeTab === 'settings' && paymentConfig && (
-          <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-4 max-w-xl">
-            <h3 className="text-base font-black text-darkbrown-900">Activation Bank & UPI Settings</h3>
-            <p className="text-xs text-gray-500">These details are shown to members when submitting their ₹1,100 activation payment.</p>
+          <div className="bg-white rounded-3xl border border-cream-200 shadow-sm p-6 space-y-6 max-w-4xl">
+            <div>
+              <h3 className="text-base font-black text-darkbrown-900">
+                Activation Bank & UPI Settings (Dual Bank Accounts)
+              </h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Configure both official bank accounts and designate which one is <strong>Primary</strong>. ONLY the Primary Account will be displayed to new members for ₹1,100 payment. Existing payment history is preserved.
+              </p>
+            </div>
 
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const res = await fetch('/api/admin/payment-config', {
-                  method: 'PUT',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(paymentConfig)
-                });
-                const data = await res.json();
-                if (data.success) setStatusMessage({ text: 'Settings updated!', type: 'success' });
+                const active = paymentConfig.primary_account === '2' ? '2' : '1';
+                if (active === '1') {
+                  const b1 = paymentConfig.bank_name_1 || paymentConfig.bank_name;
+                  const h1 = paymentConfig.account_holder_name_1 || paymentConfig.account_holder_name;
+                  const a1 = paymentConfig.account_number_1 || paymentConfig.account_number;
+                  const i1 = paymentConfig.ifsc_code_1 || paymentConfig.ifsc_code;
+                  if (!b1 || !h1 || !a1 || !i1) {
+                    setStatusMessage({ text: 'Bank Account 1 is Primary: Please fill Bank Name, Account Holder, Account Number, and IFSC.', type: 'error' });
+                    return;
+                  }
+                } else {
+                  if (!paymentConfig.bank_name_2 || !paymentConfig.account_holder_name_2 || !paymentConfig.account_number_2 || !paymentConfig.ifsc_code_2) {
+                    setStatusMessage({ text: 'Bank Account 2 is Primary: Please fill Bank Name, Account Holder, Account Number, and IFSC.', type: 'error' });
+                    return;
+                  }
+                }
+
+                try {
+                  const res = await fetch('/api/admin/payment-config', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json', 'x-admin-id': 'Admin' },
+                    body: JSON.stringify(paymentConfig)
+                  });
+                  const data = await res.json();
+                  if (data.success) {
+                    setStatusMessage({ text: `Bank settings saved! Primary Account is Bank Account ${paymentConfig.primary_account || '1'}.`, type: 'success' });
+                    fetchPaymentConfig();
+                  } else {
+                    setStatusMessage({ text: data.error || 'Failed to update settings', type: 'error' });
+                  }
+                } catch (err: any) {
+                  setStatusMessage({ text: err.message, type: 'error' });
+                }
               }}
-              className="space-y-3 text-xs"
+              className="space-y-6 text-xs"
             >
-              <div>
-                <label className="block font-bold mb-1">Bank Name</label>
-                <input
-                  type="text"
-                  value={paymentConfig.bank_name}
-                  onChange={(e) => setPaymentConfig({ ...paymentConfig, bank_name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-cream-300"
-                />
-              </div>
+              {/* PRIMARY ACCOUNT SELECTOR */}
+              <div className="p-4 bg-amber-50 rounded-2xl border border-amber-300 space-y-2">
+                <span className="text-xs font-black text-amber-900 uppercase tracking-wider block">
+                  Select Primary Bank Account (Mandatory)
+                </span>
+                <p className="text-[11px] text-gray-600">
+                  Choose which bank account will receive new ₹1,100 membership activations:
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <label
+                    onClick={() => setPaymentConfig({ ...paymentConfig, primary_account: '1' })}
+                    className={`p-3.5 rounded-2xl border cursor-pointer flex items-center justify-between transition-all ${
+                      (paymentConfig.primary_account || '1') === '1'
+                        ? 'bg-white border-amber-500 shadow-md ring-2 ring-amber-500'
+                        : 'bg-white/60 border-cream-300 hover:bg-white'
+                    }`}
+                  >
+                    <div>
+                      <span className="font-black text-xs text-darkbrown-900 block">Bank Account 1</span>
+                      <span className="text-[10px] text-gray-500">{paymentConfig.bank_name_1 || paymentConfig.bank_name || 'State Bank of India'}</span>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      (paymentConfig.primary_account || '1') === '1' ? 'bg-amber-600 text-white' : 'bg-gray-200 text-gray-600'
+                    }`}>
+                      {(paymentConfig.primary_account || '1') === '1' ? 'PRIMARY' : 'Make Primary'}
+                    </span>
+                  </label>
 
-              <div>
-                <label className="block font-bold mb-1">Account Holder Name</label>
-                <input
-                  type="text"
-                  value={paymentConfig.account_holder_name}
-                  onChange={(e) => setPaymentConfig({ ...paymentConfig, account_holder_name: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-cream-300"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold mb-1">Account Number</label>
-                  <input
-                    type="text"
-                    value={paymentConfig.account_number}
-                    onChange={(e) => setPaymentConfig({ ...paymentConfig, account_number: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono"
-                  />
+                  <label
+                    onClick={() => setPaymentConfig({ ...paymentConfig, primary_account: '2' })}
+                    className={`p-3.5 rounded-2xl border cursor-pointer flex items-center justify-between transition-all ${
+                      paymentConfig.primary_account === '2'
+                        ? 'bg-white border-amber-500 shadow-md ring-2 ring-amber-500'
+                        : 'bg-white/60 border-cream-300 hover:bg-white'
+                    }`}
+                  >
+                    <div>
+                      <span className="font-black text-xs text-darkbrown-900 block">Bank Account 2</span>
+                      <span className="text-[10px] text-gray-500">{paymentConfig.bank_name_2 || 'HDFC Bank'}</span>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      paymentConfig.primary_account === '2' ? 'bg-amber-600 text-white' : 'bg-gray-200 text-gray-600'
+                    }`}>
+                      {paymentConfig.primary_account === '2' ? 'PRIMARY' : 'Make Primary'}
+                    </span>
+                  </label>
                 </div>
-                <div>
-                  <label className="block font-bold mb-1">IFSC Code</label>
-                  <input
-                    type="text"
-                    value={paymentConfig.ifsc_code}
-                    onChange={(e) => setPaymentConfig({ ...paymentConfig, ifsc_code: e.target.value.toUpperCase() })}
-                    className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono uppercase"
-                  />
+              </div>
+
+              {/* DUAL ACCOUNT FORM CARDS */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* ACCOUNT 1 */}
+                <div className={`p-5 rounded-2xl border space-y-3 ${
+                  (paymentConfig.primary_account || '1') === '1' ? 'bg-amber-50/40 border-amber-300 ring-1 ring-amber-300' : 'bg-cream-50/50 border-cream-200'
+                }`}>
+                  <div className="flex items-center justify-between border-b border-cream-200 pb-2">
+                    <h4 className="font-black text-darkbrown-900">Bank Account 1</h4>
+                    {(paymentConfig.primary_account || '1') === '1' && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-600 text-white">
+                        ACTIVE PRIMARY
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold mb-1">Bank Name <span className="text-red-500">*</span></label>
+                    <input
+                      type="text"
+                      required={(paymentConfig.primary_account || '1') === '1'}
+                      value={paymentConfig.bank_name_1 || paymentConfig.bank_name || ''}
+                      onChange={(e) => setPaymentConfig({
+                        ...paymentConfig,
+                        bank_name_1: e.target.value,
+                        bank_name: (paymentConfig.primary_account || '1') === '1' ? e.target.value : paymentConfig.bank_name
+                      })}
+                      className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold mb-1">Account Holder Name <span className="text-red-500">*</span></label>
+                    <input
+                      type="text"
+                      required={(paymentConfig.primary_account || '1') === '1'}
+                      value={paymentConfig.account_holder_name_1 || paymentConfig.account_holder_name || ''}
+                      onChange={(e) => setPaymentConfig({
+                        ...paymentConfig,
+                        account_holder_name_1: e.target.value,
+                        account_holder_name: (paymentConfig.primary_account || '1') === '1' ? e.target.value : paymentConfig.account_holder_name
+                      })}
+                      className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-bold mb-1">Account Number <span className="text-red-500">*</span></label>
+                      <input
+                        type="text"
+                        required={(paymentConfig.primary_account || '1') === '1'}
+                        value={paymentConfig.account_number_1 || paymentConfig.account_number || ''}
+                        onChange={(e) => setPaymentConfig({
+                          ...paymentConfig,
+                          account_number_1: e.target.value,
+                          account_number: (paymentConfig.primary_account || '1') === '1' ? e.target.value : paymentConfig.account_number
+                        })}
+                        className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">IFSC Code <span className="text-red-500">*</span></label>
+                      <input
+                        type="text"
+                        required={(paymentConfig.primary_account || '1') === '1'}
+                        value={paymentConfig.ifsc_code_1 || paymentConfig.ifsc_code || ''}
+                        onChange={(e) => setPaymentConfig({
+                          ...paymentConfig,
+                          ifsc_code_1: e.target.value.toUpperCase(),
+                          ifsc_code: (paymentConfig.primary_account || '1') === '1' ? e.target.value.toUpperCase() : paymentConfig.ifsc_code
+                        })}
+                        className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono uppercase bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-bold mb-1">Branch</label>
+                      <input
+                        type="text"
+                        value={paymentConfig.branch_1 || paymentConfig.branch || ''}
+                        onChange={(e) => setPaymentConfig({
+                          ...paymentConfig,
+                          branch_1: e.target.value,
+                          branch: (paymentConfig.primary_account || '1') === '1' ? e.target.value : paymentConfig.branch
+                        })}
+                        className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">UPI ID</label>
+                      <input
+                        type="text"
+                        value={paymentConfig.upi_id_1 || paymentConfig.upi_id || ''}
+                        onChange={(e) => setPaymentConfig({
+                          ...paymentConfig,
+                          upi_id_1: e.target.value,
+                          upi_id: (paymentConfig.primary_account || '1') === '1' ? e.target.value : paymentConfig.upi_id
+                        })}
+                        className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* ACCOUNT 2 */}
+                <div className={`p-5 rounded-2xl border space-y-3 ${
+                  paymentConfig.primary_account === '2' ? 'bg-amber-50/40 border-amber-300 ring-1 ring-amber-300' : 'bg-cream-50/50 border-cream-200'
+                }`}>
+                  <div className="flex items-center justify-between border-b border-cream-200 pb-2">
+                    <h4 className="font-black text-darkbrown-900">Bank Account 2</h4>
+                    {paymentConfig.primary_account === '2' && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-600 text-white">
+                        ACTIVE PRIMARY
+                      </span>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block font-bold mb-1">Bank Name <span className="text-red-500">*</span></label>
+                    <input
+                      type="text"
+                      required={paymentConfig.primary_account === '2'}
+                      value={paymentConfig.bank_name_2 || ''}
+                      onChange={(e) => setPaymentConfig({
+                        ...paymentConfig,
+                        bank_name_2: e.target.value,
+                        bank_name: paymentConfig.primary_account === '2' ? e.target.value : paymentConfig.bank_name
+                      })}
+                      className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold mb-1">Account Holder Name <span className="text-red-500">*</span></label>
+                    <input
+                      type="text"
+                      required={paymentConfig.primary_account === '2'}
+                      value={paymentConfig.account_holder_name_2 || ''}
+                      onChange={(e) => setPaymentConfig({
+                        ...paymentConfig,
+                        account_holder_name_2: e.target.value,
+                        account_holder_name: paymentConfig.primary_account === '2' ? e.target.value : paymentConfig.account_holder_name
+                      })}
+                      className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-bold mb-1">Account Number <span className="text-red-500">*</span></label>
+                      <input
+                        type="text"
+                        required={paymentConfig.primary_account === '2'}
+                        value={paymentConfig.account_number_2 || ''}
+                        onChange={(e) => setPaymentConfig({
+                          ...paymentConfig,
+                          account_number_2: e.target.value,
+                          account_number: paymentConfig.primary_account === '2' ? e.target.value : paymentConfig.account_number
+                        })}
+                        className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">IFSC Code <span className="text-red-500">*</span></label>
+                      <input
+                        type="text"
+                        required={paymentConfig.primary_account === '2'}
+                        value={paymentConfig.ifsc_code_2 || ''}
+                        onChange={(e) => setPaymentConfig({
+                          ...paymentConfig,
+                          ifsc_code_2: e.target.value.toUpperCase(),
+                          ifsc_code: paymentConfig.primary_account === '2' ? e.target.value.toUpperCase() : paymentConfig.ifsc_code
+                        })}
+                        className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono uppercase bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-bold mb-1">Branch</label>
+                      <input
+                        type="text"
+                        value={paymentConfig.branch_2 || ''}
+                        onChange={(e) => setPaymentConfig({
+                          ...paymentConfig,
+                          branch_2: e.target.value,
+                          branch: paymentConfig.primary_account === '2' ? e.target.value : paymentConfig.branch
+                        })}
+                        className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold mb-1">UPI ID</label>
+                      <input
+                        type="text"
+                        value={paymentConfig.upi_id_2 || ''}
+                        onChange={(e) => setPaymentConfig({
+                          ...paymentConfig,
+                          upi_id_2: e.target.value,
+                          upi_id: paymentConfig.primary_account === '2' ? e.target.value : paymentConfig.upi_id
+                        })}
+                        className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono bg-white"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block font-bold mb-1">UPI ID</label>
-                <input
-                  type="text"
-                  value={paymentConfig.upi_id}
-                  onChange={(e) => setPaymentConfig({ ...paymentConfig, upi_id: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono"
-                />
+              <div className="flex items-center justify-between pt-2 border-t border-cream-200">
+                <span className="text-xs text-gray-500">
+                  Primary Account: <strong>Bank Account {paymentConfig.primary_account || '1'}</strong> will be displayed on Membership Activation.
+                </span>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black shadow-md transition-all"
+                >
+                  Save Two Bank Accounts Configuration
+                </button>
               </div>
-
-              <button
-                type="submit"
-                className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black shadow-md"
-              >
-                Save Settings
-              </button>
             </form>
           </div>
         )}

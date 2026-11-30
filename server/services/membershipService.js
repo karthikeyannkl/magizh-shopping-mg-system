@@ -67,15 +67,38 @@ export const membershipService = {
 
     persistDatabase();
 
-    return {
-      userId,
-      memberId,
-      name: name.trim(),
-      email: cleanEmail,
-      phone: cleanPhone,
-      sponsorId: verifiedSponsorId,
-      membershipStatus: 'REGISTERED'
-    };
+    return this.getUserProfile(memberId);
+  },
+
+  // 1b. Get User Profile by Member ID or User ID
+  getUserProfile(memberId) {
+    const db = getDb();
+    if (!db) return null;
+    const cleanId = (memberId || '').trim().toUpperCase();
+    const res = db.exec(`
+      SELECT id, member_id, name, email, phone, role,
+             sponsor_id, membership_status, membership_activated_at, mg_level,
+             address_line1, address_line2, city, state, pincode,
+             bank_holder_name, bank_name, bank_account_number, bank_ifsc, upi_id, created_at
+      FROM users
+      WHERE UPPER(member_id) = ? OR id = ?
+    `, [cleanId, cleanId]);
+    if (!res[0] || !res[0].values[0]) return null;
+    const cols = res[0].columns;
+    const profile = {};
+    cols.forEach((c, idx) => profile[c] = res[0].values[0][idx]);
+    if (profile.sponsor_id) {
+      const spRes = db.exec('SELECT name FROM users WHERE UPPER(member_id) = ?', [profile.sponsor_id.toUpperCase()]);
+      if (spRes[0] && spRes[0].values[0]) {
+        profile.sponsor_name = spRes[0].values[0][0];
+      }
+    }
+    // Backward compatibility aliases
+    profile.userId = profile.id;
+    profile.memberId = profile.member_id;
+    profile.membershipStatus = profile.membership_status;
+    profile.sponsorId = profile.sponsor_id;
+    return profile;
   },
 
   // 2. Submit ₹1,100 Activation Payment Proof
@@ -85,6 +108,10 @@ export const membershipService = {
 
     if (!paymentUtr || !paymentUtr.trim()) {
       throw new Error('Bank UTR / Transaction Reference is required.');
+    }
+
+    if (!memberId || typeof memberId !== 'string' || !memberId.trim()) {
+      throw new Error('Valid Member ID is required to submit payment.');
     }
 
     const cleanMemberId = memberId.trim().toUpperCase();
@@ -118,7 +145,9 @@ export const membershipService = {
       applicationCode: appCode,
       memberId: memId,
       status: 'PAYMENT_SUBMITTED',
-      utr: paymentUtr.trim()
+      fee: 1100.0,
+      utr: paymentUtr.trim(),
+      screenshotUrl: paymentScreenshotUrl
     };
   },
 
@@ -241,25 +270,100 @@ export const membershipService = {
     });
   },
 
-  // 6. Payment Config
-  getPaymentConfig() {
+  // 6. Payment Config (Supports Dual Accounts & Primary Selection)
+  getPaymentConfig(forUser = false) {
     const db = getDb();
     if (!db) return null;
     const res = db.exec('SELECT * FROM admin_payment_config WHERE id = 1');
     if (!res[0] || !res[0].values[0]) return null;
     const cols = res[0].columns;
-    const obj = {};
-    cols.forEach((c, idx) => obj[c] = res[0].values[0][idx]);
-    return obj;
+    const row = {};
+    cols.forEach((c, idx) => row[c] = res[0].values[0][idx]);
+
+    const primaryAcc = row.primary_account === '2' ? '2' : '1';
+
+    if (forUser) {
+      // User perspective: return ONLY the active Primary Bank details to prevent confusion
+      if (primaryAcc === '2') {
+        return {
+          primary_account: '2',
+          bank_name: row.bank_name_2 || row.bank_name,
+          account_holder_name: row.account_holder_name_2 || row.account_holder_name,
+          account_number: row.account_number_2 || row.account_number,
+          ifsc_code: row.ifsc_code_2 || row.ifsc_code,
+          branch: row.branch_2 || row.branch,
+          upi_id: row.upi_id_2 || row.upi_id,
+          qr_code_url: row.qr_code_url_2 || row.qr_code_url,
+          updated_at: row.updated_at
+        };
+      } else {
+        return {
+          primary_account: '1',
+          bank_name: row.bank_name_1 || row.bank_name,
+          account_holder_name: row.account_holder_name_1 || row.account_holder_name,
+          account_number: row.account_number_1 || row.account_number,
+          ifsc_code: row.ifsc_code_1 || row.ifsc_code,
+          branch: row.branch_1 || row.branch,
+          upi_id: row.upi_id_1 || row.upi_id,
+          qr_code_url: row.qr_code_url_1 || row.qr_code_url,
+          updated_at: row.updated_at
+        };
+      }
+    }
+
+    // Admin perspective: return full dual account configuration
+    return {
+      ...row,
+      primary_account: primaryAcc
+    };
   },
 
   updatePaymentConfig(config, adminId = 'Admin') {
     const db = getDb();
     if (!db) throw new Error('Database not initialized');
 
+    const primaryAcc = (config.primary_account === '2' || config.primaryAccount === '2') ? '2' : '1';
+
+    const bName1 = config.bank_name_1 || config.bank_name || '';
+    const hName1 = config.account_holder_name_1 || config.account_holder_name || '';
+    const accNo1 = config.account_number_1 || config.account_number || '';
+    const ifsc1 = config.ifsc_code_1 || config.ifsc_code || '';
+    const branch1 = config.branch_1 || config.branch || '';
+    const upi1 = config.upi_id_1 || config.upi_id || '';
+    const qr1 = config.qr_code_url_1 || config.qr_code_url || '';
+
+    const bName2 = config.bank_name_2 || '';
+    const hName2 = config.account_holder_name_2 || '';
+    const accNo2 = config.account_number_2 || '';
+    const ifsc2 = config.ifsc_code_2 || '';
+    const branch2 = config.branch_2 || '';
+    const upi2 = config.upi_id_2 || '';
+    const qr2 = config.qr_code_url_2 || '';
+
+    // Validate that the selected primary account has all required bank fields
+    if (primaryAcc === '1') {
+      if (!bName1.trim() || !hName1.trim() || !accNo1.trim() || !ifsc1.trim()) {
+        throw new Error('Bank Account 1 is set as Primary. Please provide Bank Name, Account Holder Name, Account Number, and IFSC.');
+      }
+    } else {
+      if (!bName2.trim() || !hName2.trim() || !accNo2.trim() || !ifsc2.trim()) {
+        throw new Error('Bank Account 2 is set as Primary. Please provide Bank Name, Account Holder Name, Account Number, and IFSC.');
+      }
+    }
+
+    // Active primary fields (mirrored in legacy columns for zero-breakage)
+    const activeBank = primaryAcc === '2' ? bName2 : bName1;
+    const activeHolder = primaryAcc === '2' ? hName2 : hName1;
+    const activeAccNo = primaryAcc === '2' ? accNo2 : accNo1;
+    const activeIfsc = primaryAcc === '2' ? ifsc2 : ifsc1;
+    const activeBranch = primaryAcc === '2' ? branch2 : branch1;
+    const activeUpi = primaryAcc === '2' ? upi2 : upi1;
+    const activeQr = primaryAcc === '2' ? qr2 : qr1;
+
     const nowIso = new Date().toISOString();
     db.run(`
       UPDATE admin_payment_config SET
+        primary_account = ?,
         bank_name = ?,
         account_holder_name = ?,
         account_number = ?,
@@ -267,20 +371,31 @@ export const membershipService = {
         branch = ?,
         upi_id = ?,
         qr_code_url = ?,
+        bank_name_1 = ?,
+        account_holder_name_1 = ?,
+        account_number_1 = ?,
+        ifsc_code_1 = ?,
+        branch_1 = ?,
+        upi_id_1 = ?,
+        qr_code_url_1 = ?,
+        bank_name_2 = ?,
+        account_holder_name_2 = ?,
+        account_number_2 = ?,
+        ifsc_code_2 = ?,
+        branch_2 = ?,
+        upi_id_2 = ?,
+        qr_code_url_2 = ?,
         updated_at = ?
       WHERE id = 1
     `, [
-      config.bank_name || '',
-      config.account_holder_name || '',
-      config.account_number || '',
-      config.ifsc_code || '',
-      config.branch || '',
-      config.upi_id || '',
-      config.qr_code_url || '',
+      primaryAcc,
+      activeBank, activeHolder, activeAccNo, activeIfsc, activeBranch, activeUpi, activeQr,
+      bName1, hName1, accNo1, ifsc1, branch1, upi1, qr1,
+      bName2, hName2, accNo2, ifsc2, branch2, upi2, qr2,
       nowIso
     ]);
 
     persistDatabase();
-    return this.getPaymentConfig();
+    return this.getPaymentConfig(false);
   }
 };
