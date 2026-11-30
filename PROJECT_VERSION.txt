@@ -1,0 +1,12 @@
+Project Name: MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING
+Project Version: 1.0.0
+Project Type: Standalone New Application
+Member ID Prefix: MG
+Coin Name: MG Coin
+B5 Integration: None
+Generated At: 2026-11-28
+Build Status: Verified Standalone Architecture
+Database: Independent SQLite (Zero external database dependency)
+Frontend: React 18 + Vite + Tailwind CSS + Lucide Icons
+Backend: Node.js Express + sql.js WebAssembly Engine
+Production Safety: Zero production mutation, isolated self-contained repository

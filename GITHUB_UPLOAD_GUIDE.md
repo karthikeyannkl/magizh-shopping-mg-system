@@ -22,7 +22,7 @@ Follow these exact steps to upload this self-contained project to your brand new
 Extract `MAGIZH_SHOPPING_MG_MEMBERSHIP_LEVEL_TRACKING_V1.zip` to a folder on your computer.
 
 #### Step 3: Initialize Git and Push to GitHub
-Open a terminal (Command Prompt, PowerShell, or Terminal) inside the extracted `magizh-shopping-mg-system` directory:
+Open a terminal (Command Prompt, PowerShell, or Terminal) inside the extracted `MAGIZH_SHOPPING_MG_MEMBERSHIP_LEVEL_TRACKING_V1` directory:
 
 ```bash
 # 1. Initialize local git repository

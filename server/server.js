@@ -25,12 +25,21 @@ app.use('/api', apiRouter);
 
 // Serve Static Frontend Assets (dist)
 const distPath = path.join(__dirname, '..', 'dist');
+const indexPath = path.join(distPath, 'index.html');
+
 if (fs.existsSync(distPath)) {
   app.use(express.static(distPath));
 
-  // SPA Catch-All: Support /join/:refCode, /user, /admin, etc.
-  app.get('*', (req, res) => {
-    res.sendFile(path.join(distPath, 'index.html'));
+  // Pre-load index.html into memory for instant, zero-failure SPA catch-all delivery
+  const indexHtml = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : null;
+
+  // SPA Catch-All: Support /join/:refCode, /user, /admin, /login, /register, etc.
+  app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api') && indexHtml) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(indexHtml);
+    }
+    next();
   });
 } else {
   app.get('/', (req, res) => {

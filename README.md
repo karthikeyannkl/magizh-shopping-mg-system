@@ -6,7 +6,7 @@
 ### 1. PROJECT IDENTIFICATION & METADATA
 
 - **Project Name:** MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING SYSTEM
-- **Root Folder Name:** `magizh-shopping-mg-system`
+- **Root Folder Name:** `MAGIZH_SHOPPING_MG_MEMBERSHIP_LEVEL_TRACKING_V1`
 - **Official ZIP Archive:** `MAGIZH_SHOPPING_MG_MEMBERSHIP_LEVEL_TRACKING_V1.zip`
 - **Application Type:** Mobile-First Full-Stack Web Application (Express.js + React + SQLite)
 - **Module Name:** MG LEVEL TRACKING
@@ -19,8 +19,8 @@
 ### 2. COMPLETE FOLDER STRUCTURE
 
 ```
-magizh-shopping-mg-system/
-├── .env.example                     # Environment configuration template
+MAGIZH_SHOPPING_MG_MEMBERSHIP_LEVEL_TRACKING_V1/
+├── PROJECT_VERSION.txt              # Official project metadata & version specification
 ├── .gitignore                       # Standard Git exclusions (node_modules, dist, etc.)
 ├── package.json                     # NPM project manifest & scripts
 ├── tsconfig.json                    # TypeScript compiler configuration

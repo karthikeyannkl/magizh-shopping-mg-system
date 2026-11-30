@@ -21,6 +21,18 @@ apiRouter.get('/health', (req, res) => {
   });
 });
 
+apiRouter.get('/version', (req, res) => {
+  res.json({
+    project: 'MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING',
+    version: '1.0.0',
+    type: 'Standalone New Application',
+    memberIdPrefix: 'MG',
+    coinName: 'MG Coin',
+    b5Integration: 'None',
+    status: 'healthy'
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 2. Authentication & User Profile
 // ---------------------------------------------------------------------------

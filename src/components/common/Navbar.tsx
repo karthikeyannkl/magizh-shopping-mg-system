@@ -1,10 +1,10 @@
 import React from 'react';
-import { ShoppingBag, Crown, User, Shield, LogOut, ArrowRight, TrendingUp } from 'lucide-react';
+import { Crown, Shield, LogOut, ArrowRight, Home, Share2, Sparkles } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 interface NavbarProps {
-  currentView: 'user' | 'admin' | 'register' | 'login';
-  onNavigate: (view: 'user' | 'admin' | 'register' | 'login') => void;
+  currentView: 'hub' | 'user' | 'admin' | 'register' | 'login';
+  onNavigate: (view: 'hub' | 'user' | 'admin' | 'register' | 'login') => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
@@ -15,7 +15,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand Logo */}
         <div
-          onClick={() => onNavigate('user')}
+          onClick={() => onNavigate('hub')}
           className="flex items-center gap-2.5 cursor-pointer select-none"
         >
           <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-magizh-700 to-amber-500 flex items-center justify-center text-white font-black text-xl shadow-md">
@@ -24,8 +24,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-base font-black text-darkbrown-900 tracking-tight">MAGIZH</span>
-              <span className="text-xs font-black text-amber-600 uppercase tracking-widest bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200">
-                MG SYSTEM
+              <span className="text-[11px] font-black text-amber-600 uppercase tracking-widest bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200">
+                MG SYSTEM v1.0
               </span>
             </div>
             <p className="text-[10px] text-gray-500 font-semibold">Membership & Level Tracking</p>
@@ -33,7 +33,20 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
         </div>
 
         {/* Navigation Items */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Home / Hub */}
+          <button
+            onClick={() => onNavigate('hub')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+              currentView === 'hub'
+                ? 'bg-cream-200 text-darkbrown-900 font-black'
+                : 'text-darkbrown-700 hover:bg-cream-100'
+            }`}
+          >
+            <Home className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Home</span>
+          </button>
+
           {/* User Portal Link */}
           <button
             onClick={() => onNavigate('user')}
@@ -44,7 +57,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
             }`}
           >
             <Crown className="w-4 h-4 text-amber-400" />
-            <span className="hidden sm:inline">User Portal</span>
+            <span>User Portal</span>
           </button>
 
           {/* Admin Console Link */}
@@ -60,6 +73,21 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
             <span>Admin</span>
           </button>
 
+          {/* Referral Flow Demo Shortcut */}
+          <button
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.history.pushState({}, '', '/join/MG00001');
+              }
+              onNavigate('register');
+            }}
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors"
+            title="Test Referral Link (/join/MG00001)"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Referral Demo</span>
+          </button>
+
           {/* User Status / Account Dropdown */}
           {user ? (
             <div className="flex items-center gap-2 pl-2 border-l border-cream-200">
@@ -70,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
                 <div className="w-7 h-7 rounded-lg bg-magizh-700 text-white flex items-center justify-center font-bold text-xs">
                   {user.name.charAt(0).toUpperCase()}
                 </div>
-                <div className="hidden md:block text-left">
+                <div className="hidden sm:block text-left">
                   <div className="text-[11px] font-black text-darkbrown-900 leading-tight">{user.name}</div>
                   <div className="text-[10px] font-mono font-bold text-amber-700">{user.member_id}</div>
                 </div>
@@ -84,16 +112,16 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 pl-2 border-l border-cream-200">
+            <div className="flex items-center gap-1 pl-2 border-l border-cream-200">
               <button
                 onClick={() => onNavigate('login')}
-                className="px-3 py-1.5 text-xs font-bold text-darkbrown-900 hover:bg-cream-100 rounded-xl transition-colors"
+                className="px-2.5 py-1.5 text-xs font-bold text-darkbrown-900 hover:bg-cream-100 rounded-xl transition-colors"
               >
                 Sign In
               </button>
               <button
                 onClick={() => onNavigate('register')}
-                className="px-3.5 py-1.5 text-xs font-black bg-magizh-700 hover:bg-magizh-800 text-white rounded-xl shadow-2xs transition-colors flex items-center gap-1"
+                className="px-3 py-1.5 text-xs font-black bg-magizh-700 hover:bg-magizh-800 text-white rounded-xl shadow-2xs transition-colors flex items-center gap-1"
               >
                 <span>Join</span>
                 <ArrowRight className="w-3.5 h-3.5" />
