@@ -1,12 +1,46 @@
 import express from 'express';
-import { getDb } from './db.js';
-import { authService } from './auth.js';
+import { getDb, persistDatabase } from './db.js';
+import { authService, requireAuthorizedAdmin, maskAccountNumber } from './auth.js';
 import { membershipService } from './services/membershipService.js';
 import { referralService } from './services/referralService.js';
 import { mgSeniorityQueueService } from './services/mgSeniorityQueueService.js';
 import { mgWalletService } from './services/mgWalletService.js';
+import { memberBankService } from './services/memberBankService.js';
 
 export const apiRouter = express.Router();
+
+// Read-only Total Income Display helper (NEVER modifies or merges real wallet ledgers)
+function buildIncomeDisplaySummary(memberId, walletsObj = null) {
+  const cleanId = (memberId || '').trim().toUpperCase();
+  const wallets = walletsObj || mgWalletService.getWallets(cleanId);
+  const referralIncome = Number(wallets?.withdrawalCashBalance || 0);
+
+  let levelIncentiveIncome = 0;
+  let currentLevelEligibility = null;
+  let currentLevel = 1;
+  try {
+    const overview = mgSeniorityQueueService.getMemberIncentiveOverview(cleanId);
+    if (overview) {
+      levelIncentiveIncome = Number(overview.balances?.approvedIncentive || 0);
+      currentLevelEligibility = overview.currentLevelEligibility || null;
+      currentLevel = overview.currentLevelEligibility?.levelNumber || 1;
+    }
+  } catch (_) {}
+
+  const totalIncomeDisplay = Math.round((levelIncentiveIncome + referralIncome) * 100) / 100;
+
+  return {
+    isDisplayOnly: true,
+    levelIncentiveIncome,
+    referralIncome,
+    totalIncomeDisplay,
+    referralMinWithdrawal: 500,
+    referralWithdrawalEligible: referralIncome >= 500,
+    levelWithdrawalEligible: Boolean(currentLevelEligibility?.isEligible),
+    currentLevel,
+    currentLevelEligibility
+  };
+}
 
 // ---------------------------------------------------------------------------
 // 1. Health & Server Status
@@ -94,8 +128,25 @@ apiRouter.get('/user/profile/:memberId', (req, res) => {
 
     const wallets = mgWalletService.getWallets(cleanId);
     const referral = referralService.getReferralSummary(cleanId);
+    const incomeSummary = buildIncomeDisplaySummary(cleanId, wallets);
+    const bankAccounts = memberBankService.getMemberBankAccounts(cleanId, { revealFull: false });
 
-    res.json({ success: true, profile, wallets, referral });
+    // Mask raw bank account number in general profile response unless member edits own bank via dedicated call
+    if (profile.bank_account_number) {
+      profile.bank_account_number_masked = maskAccountNumber(profile.bank_account_number);
+    }
+
+    res.json({ success: true, profile, wallets, referral, incomeSummary, bankAccounts });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/user/bank-accounts/:memberId', (req, res) => {
+  try {
+    const cleanId = req.params.memberId.trim().toUpperCase();
+    const accounts = memberBankService.getMemberBankAccounts(cleanId, { revealFull: true });
+    res.json({ success: true, bankAccounts: accounts });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -104,31 +155,44 @@ apiRouter.get('/user/profile/:memberId', (req, res) => {
 apiRouter.put('/user/profile/:memberId', (req, res) => {
   try {
     const cleanId = req.params.memberId.trim().toUpperCase();
-    const { address, bankDetails } = req.body;
+    const { address, bankDetails, bankAccounts, primaryBankSlot } = req.body;
     const db = getDb();
     const nowIso = new Date().toISOString();
 
-    db.run(`
-      UPDATE users SET
-        address_line1 = COALESCE(?, address_line1),
-        address_line2 = COALESCE(?, address_line2),
-        city = COALESCE(?, city),
-        state = COALESCE(?, state),
-        pincode = COALESCE(?, pincode),
-        bank_holder_name = COALESCE(?, bank_holder_name),
-        bank_name = COALESCE(?, bank_name),
-        bank_account_number = COALESCE(?, bank_account_number),
-        bank_ifsc = COALESCE(?, bank_ifsc),
-        upi_id = COALESCE(?, upi_id),
-        updated_at = ?
-      WHERE UPPER(member_id) = ?
-    `, [
-      address?.line1, address?.line2, address?.city, address?.state, address?.pincode,
-      bankDetails?.holderName, bankDetails?.bankName, bankDetails?.accountNumber, bankDetails?.ifsc, bankDetails?.upiId,
-      nowIso, cleanId
-    ]);
+    if (address) {
+      db.run(`
+        UPDATE users SET
+          address_line1 = COALESCE(?, address_line1),
+          address_line2 = COALESCE(?, address_line2),
+          city = COALESCE(?, city),
+          state = COALESCE(?, state),
+          pincode = COALESCE(?, pincode),
+          updated_at = ?
+        WHERE UPPER(member_id) = ?
+      `, [
+        address?.line1, address?.line2, address?.city, address?.state, address?.pincode,
+        nowIso, cleanId
+      ]);
+      persistDatabase();
+    }
 
-    res.json({ success: true, message: 'Profile updated successfully' });
+    // Save up to 2 member bank accounts + record immutable audit history
+    let savedBanks = null;
+    if (Array.isArray(bankAccounts) && bankAccounts.length > 0) {
+      savedBanks = memberBankService.saveMemberBankAccounts(
+        cleanId,
+        { accounts: bankAccounts, primarySlot: primaryBankSlot },
+        `MEMBER:${cleanId}`
+      );
+    } else if (bankDetails) {
+      savedBanks = memberBankService.saveMemberBankAccounts(
+        cleanId,
+        { bankDetails },
+        `MEMBER:${cleanId}`
+      );
+    }
+
+    res.json({ success: true, message: 'Profile & Bank details updated successfully', bankAccounts: savedBanks });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -255,7 +319,8 @@ apiRouter.get('/wallets/:memberId', (req, res) => {
     const cleanId = req.params.memberId.trim().toUpperCase();
     const wallets = mgWalletService.getWallets(cleanId);
     const transactions = mgWalletService.getTransactions(cleanId);
-    res.json({ success: true, wallets, transactions });
+    const incomeSummary = buildIncomeDisplaySummary(cleanId, wallets);
+    res.json({ success: true, wallets, transactions, incomeSummary });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -351,10 +416,33 @@ apiRouter.get('/admin/members', (req, res) => {
       const obj = {};
       cols.forEach((c, idx) => obj[c] = row[idx]);
       delete obj.password_hash;
+      // Mask sensitive bank account numbers in general list view
+      if (obj.bank_account_number) {
+        obj.bank_account_number = maskAccountNumber(obj.bank_account_number);
+      }
       return obj;
     });
 
     res.json({ success: true, members });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// AUTHORIZED ADMIN FULL MEMBER PROFILE, BANK DETAILS (UP TO 2 ACCOUNTS) & AUDIT HISTORY
+apiRouter.get('/admin/members/:memberId/details', requireAuthorizedAdmin, (req, res) => {
+  try {
+    const cleanId = (req.params.memberId || '').trim().toUpperCase();
+    const canViewFullBank = Boolean(req.adminSession?.canViewFullBank);
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const details = memberBankService.getAdminFullMemberDetails(cleanId, {
+      canViewFullBank,
+      origin
+    });
+    if (!details) {
+      return res.status(404).json({ success: false, error: `Member ${cleanId} not found.` });
+    }
+    res.json({ success: true, details });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -391,8 +479,56 @@ apiRouter.post('/admin/applications/:id/reject', (req, res) => {
 
 apiRouter.get('/admin/withdrawals', (req, res) => {
   try {
-    const requests = mgSeniorityQueueService.getAllWithdrawalRequests();
+    const rawRequests = mgSeniorityQueueService.getAllWithdrawalRequests();
+    // Mask account numbers in general withdrawal list view
+    const requests = rawRequests.map((w) => ({
+      ...w,
+      bank_account_number_masked: maskAccountNumber(w.bank_account_number),
+      bank_account_number: maskAccountNumber(w.bank_account_number)
+    }));
     res.json({ success: true, requests });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// AUTHORIZED ADMIN WITHDRAWAL REQUEST REVIEW (INCLUDES MEMBER VERIFIED BANK DETAILS)
+apiRouter.get('/admin/withdrawals/:requestCode/review', requireAuthorizedAdmin, (req, res) => {
+  try {
+    const db = getDb();
+    const reqCode = (req.params.requestCode || '').trim();
+    const reqRes = db.exec('SELECT * FROM incentive_withdrawal_requests WHERE request_code = ?', [reqCode]);
+    if (!reqRes[0] || !reqRes[0].values[0]) {
+      return res.status(404).json({ success: false, error: `Withdrawal request ${reqCode} not found.` });
+    }
+    const cols = reqRes[0].columns;
+    const wReq = {};
+    cols.forEach((c, idx) => (wReq[c] = reqRes[0].values[0][idx]));
+
+    const canViewFullBank = Boolean(req.adminSession?.canViewFullBank);
+    const maskedReqAcc = maskAccountNumber(wReq.bank_account_number);
+    wReq.bank_account_number_masked = maskedReqAcc;
+    if (!canViewFullBank) {
+      wReq.bank_account_number = maskedReqAcc;
+    }
+
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const memberDetails = memberBankService.getAdminFullMemberDetails(wReq.member_id, {
+      canViewFullBank,
+      origin
+    });
+
+    res.json({
+      success: true,
+      request: wReq,
+      memberBankDetails: memberDetails ? {
+        memberName: memberDetails.profile.full_name,
+        memberPhone: memberDetails.profile.mobile_number,
+        bankAccounts: memberDetails.bankAccounts,
+        primaryBankAccount: memberDetails.primaryBankAccount,
+        canViewFullAccountNumber: canViewFullBank
+      } : null
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -196,3 +196,79 @@ export interface PaymentConfig {
   upi_id_2?: string;
   qr_code_url_2?: string;
 }
+
+export interface IncomeDisplaySummary {
+  isDisplayOnly: boolean;
+  levelIncentiveIncome: number;
+  referralIncome: number;
+  totalIncomeDisplay: number;
+  referralMinWithdrawal: number;
+  referralWithdrawalEligible: boolean;
+  levelWithdrawalEligible: boolean;
+  currentLevel: number;
+  currentLevelEligibility?: {
+    levelNumber: number;
+    requiredSlots: number;
+    completedSlots: number;
+    isSlotsCompleted: boolean;
+    requiredReferrals: number;
+    completedReferrals: number;
+    isReferralsCompleted: boolean;
+    isEligible: boolean;
+    reason?: string;
+  } | null;
+}
+
+export interface MemberBankAccount {
+  account_slot: 1 | 2;
+  account_holder_name: string;
+  bank_name: string;
+  account_number_masked: string;
+  account_number: string;
+  ifsc_code: string;
+  upi_id: string;
+  is_primary: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface MemberBankAuditEntry {
+  audit_id: number;
+  member_id: string;
+  account_slot: number;
+  action_type: 'CREATED' | 'UPDATED' | 'PRIMARY_CHANGED';
+  previous_details: any;
+  new_details: any;
+  changed_by: string;
+  created_at: string;
+}
+
+export interface AdminFullMemberDetails {
+  profile: {
+    id: string;
+    member_id: string;
+    full_name: string;
+    mobile_number: string;
+    email_address: string;
+    membership_status: string;
+    membership_activation_date: string | null;
+    mg_level: number;
+    referral_id: string;
+    sponsor_member_id: string | null;
+    sponsor_name: string | null;
+    referral_link: string;
+    address: {
+      line1: string;
+      line2: string;
+      city: string;
+      state: string;
+      pincode: string;
+      formatted: string;
+    };
+    registration_date: string;
+  };
+  bankAccounts: MemberBankAccount[];
+  primaryBankAccount: MemberBankAccount | null;
+  canViewFullAccountNumber: boolean;
+  bankAuditHistory: MemberBankAuditEntry[];
+}

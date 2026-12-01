@@ -244,3 +244,36 @@ CREATE TABLE IF NOT EXISTS admin_payment_config (
   qr_code_url_2 TEXT DEFAULT '',
   updated_at TEXT NOT NULL
 );
+
+-- 13. MEMBER BANK ACCOUNTS (SUPPORTS UP TO 2 ACCOUNTS WITH PRIMARY SELECTION)
+CREATE TABLE IF NOT EXISTS member_bank_accounts (
+  bank_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  member_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  account_slot INTEGER NOT NULL DEFAULT 1 CHECK(account_slot IN (1, 2)),
+  account_holder_name TEXT NOT NULL DEFAULT '',
+  bank_name TEXT NOT NULL DEFAULT '',
+  account_number TEXT NOT NULL DEFAULT '',
+  ifsc_code TEXT NOT NULL DEFAULT '',
+  upi_id TEXT DEFAULT '',
+  is_primary INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(member_id, account_slot)
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_banks_member ON member_bank_accounts(member_id);
+
+-- 14. MEMBER BANK DETAILS AUDIT HISTORY (IMMUTABLE CHANGE LOG)
+CREATE TABLE IF NOT EXISTS member_bank_audit_history (
+  audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  member_id TEXT NOT NULL,
+  account_slot INTEGER NOT NULL DEFAULT 1,
+  action_type TEXT NOT NULL CHECK(action_type IN ('CREATED', 'UPDATED', 'PRIMARY_CHANGED')),
+  previous_details_json TEXT,
+  new_details_json TEXT NOT NULL,
+  changed_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_bank_audit_member ON member_bank_audit_history(member_id);

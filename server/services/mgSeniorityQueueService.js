@@ -452,6 +452,19 @@ export const mgSeniorityQueueService = {
 
     const curLvl = Number(currentLevel);
 
+    // Duplicate Level Withdrawal Guard: prevent submitting duplicate unpaid level withdrawal requests
+    const pendingDupRes = db.exec(`
+      SELECT request_code FROM incentive_withdrawal_requests
+      WHERE UPPER(member_id) = ? AND current_level = ?
+        AND cash_paid_status = 'UNPAID'
+        AND admin_review_status != 'REJECTED'
+        AND COALESCE(admin_remarks, '') != 'REFERRAL_INCOME_CASHOUT'
+      LIMIT 1
+    `, [cleanMemberId, curLvl]);
+    if (pendingDupRes[0] && pendingDupRes[0].values[0]) {
+      throw new Error(`A Level ${curLvl} incentive withdrawal request (${pendingDupRes[0].values[0][0]}) is already pending processing. Duplicate withdrawal is blocked.`);
+    }
+
     // Validate 5 slots and referral requirement unless explicitly bypassed for legacy testing
     if (!bypassEligibilityCheck) {
       const elig = this.checkLevelWithdrawalEligibility(cleanMemberId, curLvl);

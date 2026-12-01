@@ -28,20 +28,26 @@ import {
   Menu,
   Clock,
   Eye,
+  EyeOff,
+  Lock,
+  Copy,
   ExternalLink,
   Upload,
   Image as ImageIcon
 } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import {
   MembershipApplication,
   WithdrawalRequest,
   MembershipLevel,
   SolvencyOverview,
   PaymentConfig,
-  UserProfile
+  UserProfile,
+  AdminFullMemberDetails
 } from '../../types';
 
 export const AdminPanel: React.FC = () => {
+  const { admin } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>(() => {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('tab');
@@ -74,7 +80,16 @@ export const AdminPanel: React.FC = () => {
   const [approvalModalApp, setApprovalModalApp] = useState<MembershipApplication | null>(null);
   const [isApprovingApp, setIsApprovingApp] = useState(false);
 
+  // Full Member Details & Bank Details Modal (Correction 2)
+  const [selectedMemberDetails, setSelectedMemberDetails] = useState<AdminFullMemberDetails | null>(null);
+  const [isLoadingMemberDetails, setIsLoadingMemberDetails] = useState(false);
+  const [memberDetailsError, setMemberDetailsError] = useState<string | null>(null);
+  const [revealFullAccountNo, setRevealFullAccountNo] = useState(false);
+
   const [payoutModalReq, setPayoutModalReq] = useState<WithdrawalRequest | null>(null);
+  const [payoutReviewDetails, setPayoutReviewDetails] = useState<any | null>(null);
+  const [isLoadingPayoutReview, setIsLoadingPayoutReview] = useState(false);
+  const [revealPayoutAccountNo, setRevealPayoutAccountNo] = useState(false);
   const [payoutUtr, setPayoutUtr] = useState('');
   const [payoutRemarks, setPayoutRemarks] = useState('');
   const [isSubmittingPayout, setIsSubmittingPayout] = useState(false);
@@ -117,6 +132,60 @@ export const AdminPanel: React.FC = () => {
   const [adjType, setAdjType] = useState<'CREDIT' | 'DEBIT'>('CREDIT');
   const [adjAmount, setAdjAmount] = useState('');
   const [adjDescription, setAdjDescription] = useState('');
+
+  const getAdminAuthHeaders = (): Record<string, string> => {
+    const token = admin?.token || '';
+    return {
+      'Content-Type': 'application/json',
+      'x-admin-id': admin?.id || 'Admin',
+      ...(token ? { Authorization: `Bearer ${token}`, 'x-admin-token': token } : {})
+    };
+  };
+
+  const handleOpenMemberDetails = async (memberId: string) => {
+    setIsLoadingMemberDetails(true);
+    setMemberDetailsError(null);
+    setSelectedMemberDetails(null);
+    setRevealFullAccountNo(false);
+    try {
+      const res = await fetch(`/api/admin/members/${encodeURIComponent(memberId)}/details`, {
+        headers: getAdminAuthHeaders()
+      });
+      const data = await res.json();
+      if (data.success && data.details) {
+        setSelectedMemberDetails(data.details);
+      } else {
+        setMemberDetailsError(data.error || 'Failed to load member details. Please re-login as authorized Admin.');
+        setStatusMessage({ text: data.error || 'Unauthorized or failed to load member details.', type: 'error' });
+      }
+    } catch (err: any) {
+      setMemberDetailsError(err.message || 'Network error loading member details.');
+    } finally {
+      setIsLoadingMemberDetails(false);
+    }
+  };
+
+  const handleOpenPayoutReviewModal = async (w: WithdrawalRequest) => {
+    setPayoutModalReq(w);
+    setPayoutUtr('');
+    setPayoutRemarks('');
+    setPayoutReviewDetails(null);
+    setRevealPayoutAccountNo(false);
+    setIsLoadingPayoutReview(true);
+    try {
+      const res = await fetch(`/api/admin/withdrawals/${encodeURIComponent(w.request_code)}/review`, {
+        headers: getAdminAuthHeaders()
+      });
+      const data = await res.json();
+      if (data.success) {
+        setPayoutReviewDetails(data);
+      }
+    } catch (err) {
+      console.error('Failed to load withdrawal review bank details:', err);
+    } finally {
+      setIsLoadingPayoutReview(false);
+    }
+  };
 
   const handleSelectTab = (tab: AdminTab) => {
     setActiveTab(tab);
@@ -684,6 +753,7 @@ export const AdminPanel: React.FC = () => {
                     <th className="p-3">Level</th>
                     <th className="p-3">Status</th>
                     <th className="p-3">Joined Date</th>
+                    <th className="p-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-cream-100">
@@ -703,6 +773,16 @@ export const AdminPanel: React.FC = () => {
                         </span>
                       </td>
                       <td className="p-3 text-gray-500 text-[11px]">{new Date(m.created_at).toLocaleDateString()}</td>
+                      <td className="p-3">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMemberDetails(m.member_id)}
+                          className="px-3 py-1.5 rounded-xl bg-darkbrown-900 hover:bg-black text-amber-300 font-black text-[11px] shadow-2xs inline-flex items-center gap-1.5 transition-all"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>View Details</span>
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -845,20 +925,28 @@ export const AdminPanel: React.FC = () => {
                     </div>
 
                     {w.cash_paid_status === 'PAID' ? (
-                      <span className="px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">
-                        PAID (UTR: {w.payment_reference_utr})
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMemberDetails(w.member_id)}
+                          className="px-3 py-1.5 rounded-xl bg-cream-100 hover:bg-cream-200 text-darkbrown-900 font-bold text-[11px]"
+                        >
+                          View Bank
+                        </button>
+                        <span className="px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800">
+                          PAID (UTR: {w.payment_reference_utr})
+                        </span>
+                      </div>
                     ) : (
-                      <button
-                        onClick={() => {
-                          setPayoutModalReq(w);
-                          setPayoutUtr('');
-                          setPayoutRemarks('');
-                        }}
-                        className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-md"
-                      >
-                        Process Payout
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenPayoutReviewModal(w)}
+                          className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-md"
+                        >
+                          Review Bank &amp; Pay
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -2152,14 +2240,239 @@ export const AdminPanel: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL: PROCESS CASH PAYOUT WITH BANK UTR */}
+      {/* MODAL: ADMIN FULL MEMBER PROFILE, BANK DETAILS & AUDIT HISTORY (CORRECTION 2) */}
+      {(selectedMemberDetails || isLoadingMemberDetails || memberDetailsError) && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-3xl border border-cream-300 p-6 max-w-3xl w-full shadow-2xl space-y-5 my-8 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-cream-200 pb-3">
+              <h3 className="text-base font-black text-darkbrown-900 flex items-center gap-2">
+                <Users className="w-5 h-5 text-amber-600" />
+                <span>Full Member Profile &amp; Bank Details</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMemberDetails(null);
+                  setMemberDetailsError(null);
+                  setRevealFullAccountNo(false);
+                }}
+                className="p-1 rounded-lg hover:bg-cream-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {isLoadingMemberDetails && (
+              <div className="p-8 text-center text-xs text-gray-500 font-bold">
+                Loading full member profile &amp; verified bank records...
+              </div>
+            )}
+
+            {memberDetailsError && !isLoadingMemberDetails && (
+              <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-800 font-bold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                <span>{memberDetailsError}</span>
+              </div>
+            )}
+
+            {selectedMemberDetails && !isLoadingMemberDetails && (
+              <div className="space-y-5 text-xs">
+                {/* SECTION 1: FULL MEMBER PROFILE */}
+                <div className="bg-cream-50 rounded-2xl border border-cream-200 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-200 pb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-black text-sm text-amber-900">{selectedMemberDetails.profile.member_id}</span>
+                      <span className="font-black text-sm text-darkbrown-900">{selectedMemberDetails.profile.full_name}</span>
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                      selectedMemberDetails.profile.membership_status === 'ACTIVE'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {selectedMemberDetails.profile.membership_status} • LEVEL {selectedMemberDetails.profile.mg_level}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div><span className="text-gray-500">Member ID:</span> <strong className="font-mono">{selectedMemberDetails.profile.member_id}</strong></div>
+                    <div><span className="text-gray-500">Member Full Name:</span> <strong>{selectedMemberDetails.profile.full_name}</strong></div>
+                    <div><span className="text-gray-500">Mobile Number:</span> <strong className="font-mono">{selectedMemberDetails.profile.mobile_number}</strong></div>
+                    <div><span className="text-gray-500">Email Address:</span> <strong>{selectedMemberDetails.profile.email_address}</strong></div>
+                    <div><span className="text-gray-500">Membership Status:</span> <strong>{selectedMemberDetails.profile.membership_status}</strong></div>
+                    <div>
+                      <span className="text-gray-500">Membership Activation Date:</span>{' '}
+                      <strong>
+                        {selectedMemberDetails.profile.membership_activation_date
+                          ? new Date(selectedMemberDetails.profile.membership_activation_date).toLocaleString()
+                          : 'Not yet activated'}
+                      </strong>
+                    </div>
+                    <div><span className="text-gray-500">Referral ID:</span> <strong className="font-mono text-amber-800">{selectedMemberDetails.profile.referral_id}</strong></div>
+                    <div><span className="text-gray-500">Sponsor Name:</span> <strong>{selectedMemberDetails.profile.sponsor_name || 'Direct (No Sponsor)'}</strong></div>
+                    <div><span className="text-gray-500">Sponsor Member ID:</span> <strong className="font-mono text-purple-800">{selectedMemberDetails.profile.sponsor_member_id || '—'}</strong></div>
+                    <div>
+                      <span className="text-gray-500">Registration Date:</span>{' '}
+                      <strong>{new Date(selectedMemberDetails.profile.registration_date).toLocaleString()}</strong>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <span className="text-gray-500">Address:</span>{' '}
+                      <strong>{selectedMemberDetails.profile.address.formatted}</strong>
+                    </div>
+                    <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-cream-200">
+                      <div className="truncate">
+                        <span className="text-gray-500">Referral Link:</span>{' '}
+                        <span className="font-mono text-amber-900 font-bold select-all">{selectedMemberDetails.profile.referral_link}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigator?.clipboard?.writeText(selectedMemberDetails.profile.referral_link)}
+                        className="px-2.5 py-1 rounded-lg bg-cream-100 hover:bg-cream-200 text-darkbrown-900 font-bold text-[10px] inline-flex items-center gap-1"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* SECTION 2: SEPARATE BANK DETAILS SECTION (UP TO 2 ACCOUNTS + PRIMARY + MASKING) */}
+                <div className="bg-white rounded-2xl border-2 border-amber-200 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-200 pb-2">
+                    <div className="flex items-center gap-2">
+                      <Building className="w-4 h-4 text-amber-700" />
+                      <h4 className="font-black text-darkbrown-900 text-sm">
+                        Registered Bank Details ({selectedMemberDetails.bankAccounts.length})
+                      </h4>
+                    </div>
+
+                    {selectedMemberDetails.canViewFullAccountNumber ? (
+                      <button
+                        type="button"
+                        onClick={() => setRevealFullAccountNo(!revealFullAccountNo)}
+                        className="px-3 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-black text-[11px] inline-flex items-center gap-1.5"
+                      >
+                        {revealFullAccountNo ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        <span>{revealFullAccountNo ? 'Mask Account Numbers' : 'Reveal Full Account Number'}</span>
+                      </button>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-xl bg-gray-100 text-gray-600 font-bold text-[10px] inline-flex items-center gap-1">
+                        <Lock className="w-3 h-3" />
+                        <span>Account Number Masked (Authorized Admin Only)</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {selectedMemberDetails.bankAccounts.length === 0 ? (
+                    <div className="p-4 text-center text-gray-400 font-bold bg-cream-50 rounded-xl">
+                      No bank details registered by this member yet.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {selectedMemberDetails.bankAccounts.map((acc) => (
+                        <div
+                          key={acc.account_slot}
+                          className={`p-4 rounded-2xl border space-y-1.5 ${
+                            acc.is_primary
+                              ? 'bg-emerald-50/60 border-emerald-300 ring-1 ring-emerald-300'
+                              : 'bg-cream-50 border-cream-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between pb-1.5 border-b border-cream-200">
+                            <span className="font-black text-darkbrown-900">Bank Account {acc.account_slot}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                              acc.is_primary ? 'bg-emerald-600 text-white' : 'bg-gray-200 text-gray-700'
+                            }`}>
+                              {acc.is_primary ? 'PRIMARY BANK' : 'SECONDARY'}
+                            </span>
+                          </div>
+                          <div><span className="text-gray-500">Account Holder:</span> <strong>{acc.account_holder_name || '—'}</strong></div>
+                          <div><span className="text-gray-500">Bank Name:</span> <strong>{acc.bank_name || '—'}</strong></div>
+                          <div>
+                            <span className="text-gray-500">Account Number:</span>{' '}
+                            <strong className="font-mono text-darkbrown-900">
+                              {selectedMemberDetails.canViewFullAccountNumber && revealFullAccountNo
+                                ? acc.account_number
+                                : acc.account_number_masked}
+                            </strong>
+                          </div>
+                          <div><span className="text-gray-500">IFSC Code:</span> <strong className="font-mono">{acc.ifsc_code || '—'}</strong></div>
+                          <div><span className="text-gray-500">UPI ID:</span> <strong className="font-mono text-amber-900">{acc.upi_id || '—'}</strong></div>
+                          <div className="pt-1.5 border-t border-cream-200 text-[10px] text-gray-500 space-y-0.5">
+                            <div>Added: {acc.created_at ? new Date(acc.created_at).toLocaleString() : '—'}</div>
+                            <div>Last Updated: {acc.updated_at ? new Date(acc.updated_at).toLocaleString() : '—'}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* SECTION 3: BANK DETAILS AUDIT HISTORY */}
+                <div className="bg-cream-50 rounded-2xl border border-cream-200 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-black text-darkbrown-900 flex items-center gap-1.5">
+                      <History className="w-4 h-4 text-amber-700" />
+                      <span>Bank Details Change Audit History ({selectedMemberDetails.bankAuditHistory.length})</span>
+                    </h4>
+                    <span className="text-[10px] text-gray-500 font-bold">Immutable Audit Log (Masked)</span>
+                  </div>
+
+                  {selectedMemberDetails.bankAuditHistory.length === 0 ? (
+                    <p className="text-[11px] text-gray-400">No bank modification audit records yet.</p>
+                  ) : (
+                    <div className="space-y-2 max-h-44 overflow-y-auto">
+                      {selectedMemberDetails.bankAuditHistory.map((h) => (
+                        <div key={h.audit_id} className="p-2.5 rounded-xl bg-white border border-cream-200 text-[11px] space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-amber-900">
+                              Slot {h.account_slot} • {h.action_type}
+                            </span>
+                            <span className="text-[10px] text-gray-500">
+                              {new Date(h.created_at).toLocaleString()} ({h.changed_by})
+                            </span>
+                          </div>
+                          {h.previous_details && (
+                            <div className="text-gray-500">
+                              <strong>Previous:</strong> {h.previous_details.bank_name} ({h.previous_details.account_number_masked}) • IFSC: {h.previous_details.ifsc_code} • Primary: {h.previous_details.is_primary ? 'Yes' : 'No'}
+                            </div>
+                          )}
+                          {h.new_details && (
+                            <div className="text-emerald-800">
+                              <strong>Updated:</strong> {h.new_details.bank_name} ({h.new_details.account_number_masked}) • IFSC: {h.new_details.ifsc_code} • Primary: {h.new_details.is_primary ? 'Yes' : 'No'}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMemberDetails(null);
+                      setRevealFullAccountNo(false);
+                    }}
+                    className="px-5 py-2 rounded-xl bg-darkbrown-900 text-white font-black text-xs"
+                  >
+                    Close Member Profile
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PROCESS CASH PAYOUT WITH BANK UTR & VERIFIED MEMBER BANK DETAILS */}
       {payoutModalReq && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl border border-cream-300 p-6 max-w-lg w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-3xl border border-cream-300 p-6 max-w-xl w-full shadow-2xl space-y-4 my-8 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-cream-200 pb-3">
               <h3 className="text-base font-black text-darkbrown-900 flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-amber-600" />
-                <span>Process Bank Cash Payout</span>
+                <span>Review Member Bank Details &amp; Process Payout</span>
               </h3>
               <button onClick={() => setPayoutModalReq(null)}>
                 <X className="w-5 h-5" />
@@ -2167,12 +2480,76 @@ export const AdminPanel: React.FC = () => {
             </div>
 
             <div className="bg-cream-50 p-4 rounded-2xl text-xs space-y-1.5 border border-cream-200">
-              <div><strong>Request Code:</strong> <span className="font-mono">{payoutModalReq.request_code}</span></div>
+              <div className="flex items-center justify-between">
+                <div><strong>Request Code:</strong> <span className="font-mono">{payoutModalReq.request_code}</span></div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenMemberDetails(payoutModalReq.member_id)}
+                  className="text-[11px] font-bold text-amber-800 hover:underline inline-flex items-center gap-1"
+                >
+                  <Eye className="w-3 h-3" />
+                  <span>Full Member Profile</span>
+                </button>
+              </div>
               <div><strong>Member ID:</strong> <span className="font-mono font-bold text-amber-800">{payoutModalReq.member_id}</span></div>
               <div><strong>Option:</strong> {payoutModalReq.chosen_option}</div>
               <div className="text-sm font-black text-emerald-700 pt-1">
                 Net Cash Bank Transfer: ₹{payoutModalReq.requested_cash_withdrawal.toLocaleString()}
               </div>
+            </div>
+
+            {/* Verified Member Bank Details Panel right inside Withdrawal Review */}
+            <div className="bg-emerald-50/50 p-4 rounded-2xl border border-emerald-200 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-black text-emerald-950 flex items-center gap-1.5">
+                  <Building className="w-4 h-4 text-emerald-700" />
+                  <span>Member Bank Details for Payout</span>
+                </span>
+                {payoutReviewDetails?.memberBankDetails?.canViewFullAccountNumber && (
+                  <button
+                    type="button"
+                    onClick={() => setRevealPayoutAccountNo(!revealPayoutAccountNo)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-900 font-bold text-[10px] inline-flex items-center gap-1"
+                  >
+                    {revealPayoutAccountNo ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    <span>{revealPayoutAccountNo ? 'Mask' : 'Reveal Full A/C'}</span>
+                  </button>
+                )}
+              </div>
+
+              {isLoadingPayoutReview ? (
+                <div className="text-[11px] text-gray-500">Verifying member bank details...</div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="bg-white p-3 rounded-xl border border-emerald-200 space-y-1">
+                    <div className="text-[10px] font-black text-emerald-800 uppercase">Submitted Payout Bank Account</div>
+                    <div><strong>Holder:</strong> {payoutReviewDetails?.request?.bank_account_holder || payoutModalReq.bank_account_holder || '—'}</div>
+                    <div><strong>Bank:</strong> {payoutReviewDetails?.request?.bank_name || payoutModalReq.bank_name || '—'}</div>
+                    <div>
+                      <strong>Account Number:</strong>{' '}
+                      <span className="font-mono font-bold">
+                        {payoutReviewDetails?.memberBankDetails?.canViewFullAccountNumber && revealPayoutAccountNo
+                          ? payoutReviewDetails.request.bank_account_number
+                          : (payoutReviewDetails?.request?.bank_account_number_masked || payoutModalReq.bank_account_number)}
+                      </span>
+                    </div>
+                    <div><strong>IFSC:</strong> <span className="font-mono">{payoutReviewDetails?.request?.bank_ifsc || payoutModalReq.bank_ifsc || '—'}</span></div>
+                    <div><strong>UPI ID:</strong> <span className="font-mono">{payoutReviewDetails?.request?.upi_id || payoutModalReq.upi_id || '—'}</span></div>
+                  </div>
+
+                  {payoutReviewDetails?.memberBankDetails?.primaryBankAccount && (
+                    <div className="text-[11px] text-emerald-900 px-1">
+                      <strong>Profile Primary Bank:</strong> {payoutReviewDetails.memberBankDetails.primaryBankAccount.bank_name} • A/C:{' '}
+                      <span className="font-mono">
+                        {payoutReviewDetails.memberBankDetails.canViewFullAccountNumber && revealPayoutAccountNo
+                          ? payoutReviewDetails.memberBankDetails.primaryBankAccount.account_number
+                          : payoutReviewDetails.memberBankDetails.primaryBankAccount.account_number_masked}
+                      </span>{' '}
+                      • IFSC: <span className="font-mono">{payoutReviewDetails.memberBankDetails.primaryBankAccount.ifsc_code}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleRecordPayout} className="space-y-4 text-xs">

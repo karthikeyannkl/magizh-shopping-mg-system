@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Wallet, Coins, CreditCard, ArrowDownLeft, ArrowUpRight, Clock, RefreshCw, ShoppingBag, Send, AlertTriangle, CheckCircle2, X } from 'lucide-react';
-import { UserProfile, MemberWallet, WalletTransaction } from '../../types';
+import { UserProfile, MemberWallet, WalletTransaction, IncomeDisplaySummary } from '../../types';
 
 interface WalletsRewardsProps {
   user: UserProfile;
@@ -8,6 +8,7 @@ interface WalletsRewardsProps {
 
 export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
   const [wallet, setWallet] = useState<MemberWallet | null>(null);
+  const [incomeSummary, setIncomeSummary] = useState<IncomeDisplaySummary | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [activeWalletFilter, setActiveWalletFilter] = useState<'ALL' | 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH'>('ALL');
   const [isLoading, setIsLoading] = useState(false);
@@ -32,6 +33,9 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
       if (data.success) {
         setWallet(data.wallets);
         setTransactions(data.transactions || []);
+        if (data.incomeSummary) {
+          setIncomeSummary(data.incomeSummary);
+        }
       }
     } catch (err) {
       console.error('Failed to load wallet data:', err);
@@ -199,30 +203,105 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
         </div>
       </div>
 
-      {/* WITHDRAWAL CASH ACTION BANNER */}
-      {(wallet?.withdrawalCashBalance || 0) >= 500 ? (
-        <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-emerald-900 font-bold">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span>
-              You have <strong>₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}</strong> available in Referral Income / Withdrawal Cash. Eligible for bank transfer.
-            </span>
+      {/* TOTAL INCOME DISPLAY SUMMARY (DISPLAY-ONLY AGGREGATION, SEPARATE ELIGIBILITY) */}
+      {(() => {
+        const refIncome = incomeSummary?.referralIncome ?? (wallet?.withdrawalCashBalance || 0);
+        const lvlIncome = incomeSummary?.levelIncentiveIncome ?? 0;
+        const totalIncomeDisplay = incomeSummary?.totalIncomeDisplay ?? (refIncome + lvlIncome);
+        const isReferralEligible = refIncome >= 500;
+
+        return (
+          <div className="bg-white rounded-3xl border border-cream-200 p-5 sm:p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-cream-200 pb-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-darkbrown-900">
+                  Total Income Overview &amp; Withdrawal Eligibility
+                </h3>
+                <p className="text-[11px] text-gray-500">
+                  Combined display of Level Incentive and Referral Income. Each wallet follows its own independent ledger and withdrawal rules.
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-full text-[10px] font-black bg-cream-100 text-darkbrown-900 border border-cream-300 self-start sm:self-auto">
+                Display Total Only • Ledgers Kept Separate
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-50 to-emerald-100/60 border border-emerald-200">
+                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">
+                  Total Income Display
+                </span>
+                <span className="text-2xl font-black text-emerald-950 mt-1 block">
+                  ₹{totalIncomeDisplay.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-emerald-700 font-bold block mt-1">
+                  Level Incentive + Referral Income
+                </span>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200">
+                <span className="text-[10px] font-bold text-amber-900 uppercase tracking-wider block">
+                  Level Incentive
+                </span>
+                <span className="text-xl font-black text-amber-900 mt-1 block">
+                  ₹{lvlIncome.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-amber-800 block mt-1">
+                  Withdraw in Level Tracking (Slot Completion + 3 Referrals • Option A / B)
+                </span>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-cream-50 border border-cream-200">
+                <span className="text-[10px] font-bold text-gray-600 uppercase tracking-wider block">
+                  Referral Income
+                </span>
+                <span className="text-xl font-black text-darkbrown-900 mt-1 block">
+                  ₹{refIncome.toLocaleString()}
+                </span>
+                <span className={`text-[10px] font-bold block mt-1 ${isReferralEligible ? 'text-emerald-700' : 'text-amber-700'}`}>
+                  {isReferralEligible
+                    ? '✓ Eligible for Referral Withdrawal (Min ₹500 met)'
+                    : `Minimum ₹500 required (Need ₹${(500 - refIncome).toLocaleString()} more)`}
+                </span>
+              </div>
+            </div>
+
+            {/* WITHDRAWAL CASH ACTION BANNER */}
+            {isReferralEligible ? (
+              <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-emerald-900 font-bold">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <span>
+                    You have <strong>₹{refIncome.toLocaleString()}</strong> available in Referral Income. Eligible for direct bank withdrawal (Min ₹500).
+                  </span>
+                </div>
+                <button
+                  onClick={() => setShowWithdrawModal(true)}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow-xs shrink-0"
+                >
+                  Request Bank Withdrawal
+                </button>
+              </div>
+            ) : (
+              <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
+                <div className="flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Referral Income Withdrawal is <strong>disabled</strong> below ₹500 (Current Referral Income: <strong>₹{refIncome.toLocaleString()}</strong>). Level Incentive (<strong>₹{lvlIncome.toLocaleString()}</strong>) follows separate Level Tracking eligibility rules.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled
+                  className="px-4 py-2 bg-gray-200 text-gray-500 font-black rounded-xl cursor-not-allowed shrink-0"
+                >
+                  Referral Withdrawal Disabled
+                </button>
+              </div>
+            )}
           </div>
-          <button
-            onClick={() => setShowWithdrawModal(true)}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl shadow-xs shrink-0"
-          >
-            Request Bank Withdrawal
-          </button>
-        </div>
-      ) : (
-        <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 flex items-center gap-2 text-xs text-amber-900">
-          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-          <span>
-            Referral Income Withdrawal requires a minimum balance of <strong>₹500</strong>. Current available balance: <strong>₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}</strong>.
-          </span>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TRANSACTION HISTORY TABLE */}
       <div className="bg-white rounded-3xl border border-cream-200 shadow-sm overflow-hidden p-6 space-y-4">
@@ -362,13 +441,29 @@ export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
               </div>
             )}
 
-            <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs">
-              <span className="text-[10px] text-emerald-800 font-bold block uppercase tracking-wider">Available Referral Balance</span>
-              <span className="text-xl font-black text-emerald-900 mt-0.5 block">
-                ₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}
-              </span>
-              <span className="text-[10px] text-gray-500 mt-1 block">
-                Minimum Withdrawal: ₹500 • Direct bank NEFT / IMPS transfer upon Admin approval
+            <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs space-y-2">
+              <div className="grid grid-cols-3 gap-2 pb-2 border-b border-emerald-200/70">
+                <div>
+                  <span className="text-[10px] text-gray-500 font-bold block uppercase">Total Income</span>
+                  <span className="text-sm font-black text-emerald-950">
+                    ₹{(incomeSummary?.totalIncomeDisplay ?? (wallet?.withdrawalCashBalance || 0)).toLocaleString()}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-amber-800 font-bold block uppercase">Level Incentive</span>
+                  <span className="text-sm font-black text-amber-900">
+                    ₹{(incomeSummary?.levelIncentiveIncome ?? 0).toLocaleString()}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-emerald-800 font-bold block uppercase">Referral Income</span>
+                  <span className="text-sm font-black text-emerald-800">
+                    ₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}
+                  </span>
+                </div>
+              </div>
+              <span className="text-[10px] text-gray-600 block leading-relaxed">
+                <strong>Referral Withdrawal Minimum: ₹500.</strong> Only Referral Income (₹{(wallet?.withdrawalCashBalance || 0).toLocaleString()}) can be withdrawn here. Level Incentive (₹{(incomeSummary?.levelIncentiveIncome ?? 0).toLocaleString()}) requires separate Level Slot &amp; 3-Referral eligibility under Level Tracking.
               </span>
             </div>
 

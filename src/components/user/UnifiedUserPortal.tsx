@@ -14,6 +14,7 @@ import {
   X
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { IncomeDisplaySummary } from '../../types';
 import { MembershipActivation } from './MembershipActivation';
 import { ReferralHub } from './ReferralHub';
 import { WalletsRewards } from './WalletsRewards';
@@ -23,18 +24,68 @@ export const UnifiedUserPortal: React.FC = () => {
   const { user, refreshUser } = useAuth();
   const [activeTab, setActiveTab] = useState<'membership' | 'wallets' | 'leveltracking'>('membership');
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [incomeSummary, setIncomeSummary] = useState<IncomeDisplaySummary | null>(null);
 
-  // Edit profile state
+  // Edit profile state (Supports up to 2 Bank Accounts with Primary selection)
   const [addressLine1, setAddressLine1] = useState(user?.address_line1 || '');
   const [city, setCity] = useState(user?.city || '');
   const [state, setState] = useState(user?.state || 'Tamil Nadu');
   const [pincode, setPincode] = useState(user?.pincode || '');
+  const [primaryBankSlot, setPrimaryBankSlot] = useState<1 | 2>(1);
+  // Bank Account 1
   const [bankHolderName, setBankHolderName] = useState(user?.bank_holder_name || user?.name || '');
   const [bankName, setBankName] = useState(user?.bank_name || '');
   const [bankAccountNumber, setBankAccountNumber] = useState(user?.bank_account_number || '');
   const [bankIfsc, setBankIfsc] = useState(user?.bank_ifsc || '');
   const [upiId, setUpiId] = useState(user?.upi_id || '');
+  // Optional Bank Account 2
+  const [bankHolderName2, setBankHolderName2] = useState('');
+  const [bankName2, setBankName2] = useState('');
+  const [bankAccountNumber2, setBankAccountNumber2] = useState('');
+  const [bankIfsc2, setBankIfsc2] = useState('');
+  const [upiId2, setUpiId2] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  const fetchDashboardSummary = async (memberId: string) => {
+    try {
+      const res = await fetch(`/api/wallets/${encodeURIComponent(memberId)}`);
+      const data = await res.json();
+      if (data.success && data.incomeSummary) {
+        setIncomeSummary(data.incomeSummary);
+      }
+    } catch (err) {
+      console.error('Failed to load income summary:', err);
+    }
+  };
+
+  const fetchOwnBankAccounts = async (memberId: string) => {
+    try {
+      const res = await fetch(`/api/user/bank-accounts/${encodeURIComponent(memberId)}`);
+      const data = await res.json();
+      if (data.success && Array.isArray(data.bankAccounts)) {
+        const acc1 = data.bankAccounts.find((a: any) => a.account_slot === 1);
+        const acc2 = data.bankAccounts.find((a: any) => a.account_slot === 2);
+        if (acc1) {
+          setBankHolderName(acc1.account_holder_name || user?.name || '');
+          setBankName(acc1.bank_name || '');
+          setBankAccountNumber(acc1.account_number || '');
+          setBankIfsc(acc1.ifsc_code || '');
+          setUpiId(acc1.upi_id || '');
+        }
+        if (acc2) {
+          setBankHolderName2(acc2.account_holder_name || '');
+          setBankName2(acc2.bank_name || '');
+          setBankAccountNumber2(acc2.account_number || '');
+          setBankIfsc2(acc2.ifsc_code || '');
+          setUpiId2(acc2.upi_id || '');
+        }
+        const primary = data.bankAccounts.find((a: any) => a.is_primary);
+        setPrimaryBankSlot(primary?.account_slot === 2 ? 2 : 1);
+      }
+    } catch (err) {
+      console.error('Failed to load member bank accounts:', err);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -47,6 +98,11 @@ export const UnifiedUserPortal: React.FC = () => {
       setBankAccountNumber(user.bank_account_number || '');
       setBankIfsc(user.bank_ifsc || '');
       setUpiId(user.upi_id || '');
+      const cleanId = user.member_id || (user as any).memberId;
+      if (cleanId) {
+        fetchDashboardSummary(cleanId);
+        fetchOwnBankAccounts(cleanId);
+      }
     }
   }, [user]);
 
@@ -66,18 +122,45 @@ export const UnifiedUserPortal: React.FC = () => {
     e.preventDefault();
     setIsSaving(true);
     try {
+      const bankAccountsPayload: any[] = [];
+      if (bankHolderName.trim() || bankName.trim() || bankAccountNumber.trim() || bankIfsc.trim() || upiId.trim()) {
+        bankAccountsPayload.push({
+          account_slot: 1,
+          account_holder_name: bankHolderName.trim(),
+          bank_name: bankName.trim(),
+          account_number: bankAccountNumber.trim(),
+          ifsc_code: bankIfsc.trim().toUpperCase(),
+          upi_id: upiId.trim(),
+          is_primary: primaryBankSlot === 1
+        });
+      }
+      if (bankHolderName2.trim() || bankName2.trim() || bankAccountNumber2.trim() || bankIfsc2.trim() || upiId2.trim()) {
+        bankAccountsPayload.push({
+          account_slot: 2,
+          account_holder_name: bankHolderName2.trim(),
+          bank_name: bankName2.trim(),
+          account_number: bankAccountNumber2.trim(),
+          ifsc_code: bankIfsc2.trim().toUpperCase(),
+          upi_id: upiId2.trim(),
+          is_primary: primaryBankSlot === 2
+        });
+      }
+
       const res = await fetch(`/api/user/profile/${user.member_id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           address: { line1: addressLine1, city, state, pincode },
-          bankDetails: { holderName: bankHolderName, bankName, accountNumber: bankAccountNumber, ifsc: bankIfsc, upiId }
+          bankDetails: { holderName: bankHolderName, bankName, accountNumber: bankAccountNumber, ifsc: bankIfsc, upiId },
+          bankAccounts: bankAccountsPayload,
+          primaryBankSlot
         })
       });
       const data = await res.json();
       if (data.success) {
         setIsEditProfileOpen(false);
         refreshUser();
+        fetchOwnBankAccounts(user.member_id);
       }
     } catch (err) {
       console.error('Failed to update profile:', err);
@@ -126,6 +209,39 @@ export const UnifiedUserPortal: React.FC = () => {
           <span>Edit Profile & Bank</span>
         </button>
       </div>
+
+      {/* MEMBER DASHBOARD: TOTAL INCOME SUMMARY STRIP (DISPLAY-ONLY) */}
+      {incomeSummary && (
+        <div className="bg-white rounded-3xl border border-cream-200 p-4 sm:p-5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="grid grid-cols-3 gap-3 flex-1">
+            <div className="bg-cream-50 rounded-2xl p-3 border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Level Incentive Income</span>
+              <span className="text-base sm:text-lg font-black text-amber-800 mt-0.5 block">
+                ₹{incomeSummary.levelIncentiveIncome.toLocaleString()}
+              </span>
+            </div>
+            <div className="bg-cream-50 rounded-2xl p-3 border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Referral Income</span>
+              <span className="text-base sm:text-lg font-black text-emerald-700 mt-0.5 block">
+                ₹{incomeSummary.referralIncome.toLocaleString()}
+              </span>
+            </div>
+            <div className="bg-emerald-50 rounded-2xl p-3 border border-emerald-200">
+              <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Total Income</span>
+              <span className="text-base sm:text-lg font-black text-emerald-950 mt-0.5 block">
+                ₹{incomeSummary.totalIncomeDisplay.toLocaleString()}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('wallets')}
+            className="px-4 py-2.5 rounded-2xl bg-darkbrown-900 hover:bg-black text-amber-300 text-xs font-black transition-all shrink-0 self-start md:self-center"
+          >
+            Open Withdrawal →
+          </button>
+        </div>
+      )}
 
       {/* 3 MAIN NAVIGATION TABS */}
       <div className="flex items-center gap-2 border-b border-cream-200 pb-3">
@@ -236,11 +352,22 @@ export const UnifiedUserPortal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-cream-200">
-                <h4 className="font-bold text-darkbrown-900 flex items-center gap-1">
-                  <Building className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Bank & UPI Details</span>
-                </h4>
+              <div className="space-y-3 pt-2 border-t border-cream-200">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-darkbrown-900 flex items-center gap-1">
+                    <Building className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Bank Account 1</span>
+                  </h4>
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="primaryBankSlot"
+                      checked={primaryBankSlot === 1}
+                      onChange={() => setPrimaryBankSlot(1)}
+                    />
+                    <span>Primary Account</span>
+                  </label>
+                </div>
                 <input
                   type="text"
                   placeholder="Account Holder Name"
@@ -277,6 +404,63 @@ export const UnifiedUserPortal: React.FC = () => {
                     placeholder="UPI ID (e.g. name@upi)"
                     value={upiId}
                     onChange={(e) => setUpiId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-2 border-t border-cream-200">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-darkbrown-900 flex items-center gap-1">
+                    <Building className="w-3.5 h-3.5 text-gray-500" />
+                    <span>Bank Account 2 (Optional)</span>
+                  </h4>
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="primaryBankSlot"
+                      checked={primaryBankSlot === 2}
+                      onChange={() => setPrimaryBankSlot(2)}
+                    />
+                    <span>Primary Account</span>
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Account 2 Holder Name"
+                  value={bankHolderName2}
+                  onChange={(e) => setBankHolderName2(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-cream-300"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Bank 2 Name"
+                    value={bankName2}
+                    onChange={(e) => setBankName2(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Bank 2 IFSC Code"
+                    value={bankIfsc2}
+                    onChange={(e) => setBankIfsc2(e.target.value.toUpperCase())}
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono uppercase"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Bank 2 Account Number"
+                    value={bankAccountNumber2}
+                    onChange={(e) => setBankAccountNumber2(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Bank 2 UPI ID"
+                    value={upiId2}
+                    onChange={(e) => setUpiId2(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono"
                   />
                 </div>
