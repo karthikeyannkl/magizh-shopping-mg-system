@@ -17,8 +17,16 @@ const PORT = process.env.PORT || 3001;
 
 // Middlewares
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '15mb' }));
+app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+// Ensure uploads directories exist and serve uploaded screenshots & QR codes statically
+const uploadsPath = path.join(__dirname, 'uploads');
+const screenshotsDir = path.join(uploadsPath, 'screenshots');
+const qrDir = path.join(uploadsPath, 'qr');
+if (!fs.existsSync(screenshotsDir)) fs.mkdirSync(screenshotsDir, { recursive: true });
+if (!fs.existsSync(qrDir)) fs.mkdirSync(qrDir, { recursive: true });
+app.use('/uploads', express.static(uploadsPath));
 
 // Mount API routes
 app.use('/api', apiRouter);
@@ -35,7 +43,7 @@ if (fs.existsSync(distPath)) {
 
   // SPA Catch-All: Support /join/:refCode, /user, /admin, /login, /register, etc.
   app.use((req, res, next) => {
-    if (req.method === 'GET' && !req.path.startsWith('/api') && indexHtml) {
+    if (req.method === 'GET' && !req.path.startsWith('/api') && !req.path.startsWith('/uploads') && indexHtml) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.status(200).send(indexHtml);
     }

@@ -111,7 +111,7 @@ export const mgSeniorityQueueService = {
   // ---------------------------------------------------------------------------
   // 2. Sequential Seniority Numbering Engine (Independent per Level)
   // ---------------------------------------------------------------------------
-  assignSequentialSeniority(levelNumber, memberId, userId, approvalTimestamp) {
+  assignSequentialSeniority(levelNumber, memberId, userId, approvalTimestamp, options = {}) {
     const db = getDb();
     if (!db) throw new Error('Database not initialized');
 
@@ -140,20 +140,27 @@ export const mgSeniorityQueueService = {
     const hasHead = (headRes[0]?.values[0]?.[0] || 0) > 0;
     const isActiveHead = !hasHead ? 1 : 0;
 
+    // If this member becomes the initial Active Head, they do not count as a qualifying activation toward themselves.
+    // Every subsequent activation starts with counted_in_slot_engine = 0 so it increments the active head strictly ONCE.
+    const countedFlag = isActiveHead === 1 ? 1 : 0;
+
     const nowIso = new Date().toISOString();
     const ts = approvalTimestamp || nowIso;
 
     db.run(`
       INSERT INTO member_seniority_queue (
         level_number, member_id, user_id, seniority_number,
-        approval_timestamp, active_slots_earned, is_active_head, queue_status, created_at
-      ) VALUES (?, ?, ?, ?, ?, 0, ?, 'ACTIVE', ?)
-    `, [lvl, cleanMemberId, userId, nextSeniorityNumber, ts, isActiveHead, nowIso]);
+        approval_timestamp, active_slots_earned, current_slot_progress, counted_in_slot_engine,
+        is_active_head, queue_status, created_at
+      ) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, 'ACTIVE', ?)
+    `, [lvl, cleanMemberId, userId, nextSeniorityNumber, ts, countedFlag, isActiveHead, nowIso]);
 
-    // Automatically trigger slot progression evaluation for this level
-    this.evaluateSlotOpeningsForLevel(lvl);
+    // Automatically trigger strict incremental slot progression evaluation for this level
+    this.evaluateSlotOpeningsForLevel(lvl, options);
 
-    persistDatabase();
+    if (!options.skipPersist) {
+      persistDatabase();
+    }
     return {
       levelNumber: lvl,
       memberId: cleanMemberId,
@@ -164,9 +171,9 @@ export const mgSeniorityQueueService = {
   },
 
   // ---------------------------------------------------------------------------
-  // 3. Slot Progression Engine & Head Advancement
+  // 3. Strict Incremental Slot Progression Engine & Head Advancement
   // ---------------------------------------------------------------------------
-  evaluateSlotOpeningsForLevel(levelNumber) {
+  evaluateSlotOpeningsForLevel(levelNumber, options = {}) {
     const db = getDb();
     if (!db) return;
 
@@ -174,67 +181,107 @@ export const mgSeniorityQueueService = {
     const levelConfig = this.getLevel(lvl);
     if (!levelConfig) return;
 
-    // Find current active head
-    const headRes = db.exec("SELECT queue_id, member_id, seniority_number, active_slots_earned FROM member_seniority_queue WHERE level_number = ? AND is_active_head = 1 AND queue_status = 'ACTIVE' LIMIT 1", [lvl]);
-    if (!headRes[0] || !headRes[0].values[0]) {
-      // If no active head, promote lowest seniority member with ACTIVE status
-      const nextHeadRes = db.exec("SELECT queue_id, member_id, seniority_number, active_slots_earned FROM member_seniority_queue WHERE level_number = ? AND queue_status = 'ACTIVE' ORDER BY seniority_number ASC LIMIT 1", [lvl]);
-      if (nextHeadRes[0] && nextHeadRes[0].values[0]) {
-        const [qId] = nextHeadRes[0].values[0];
-        db.run('UPDATE member_seniority_queue SET is_active_head = 1 WHERE queue_id = ?', [qId]);
-        persistDatabase();
-        return this.evaluateSlotOpeningsForLevel(lvl);
+    const maxSlots = Math.max(1, Number(levelConfig.max_slots_per_member) || 5);
+    const reqPerSlot = Math.max(1, Number(levelConfig.required_qualifying_count) || 5);
+    const slotIncentive = Number(levelConfig.incentive_amount_per_slot) || 0;
+
+    // Helper: ensure there is an active head
+    const getOrPromoteActiveHead = () => {
+      const headRes = db.exec(
+        "SELECT queue_id, member_id, seniority_number, active_slots_earned, COALESCE(current_slot_progress, 0) FROM member_seniority_queue WHERE level_number = ? AND is_active_head = 1 AND queue_status = 'ACTIVE' LIMIT 1",
+        [lvl]
+      );
+      if (headRes[0] && headRes[0].values[0]) {
+        const [queueId, memberId, seniorityNumber, activeSlotsEarned, currentSlotProgress] = headRes[0].values[0];
+        return { queueId, memberId, seniorityNumber, activeSlotsEarned, currentSlotProgress };
       }
+
+      const nextHeadRes = db.exec(
+        "SELECT queue_id, member_id, seniority_number, active_slots_earned, COALESCE(current_slot_progress, 0) FROM member_seniority_queue WHERE level_number = ? AND queue_status = 'ACTIVE' ORDER BY seniority_number ASC LIMIT 1",
+        [lvl]
+      );
+      if (nextHeadRes[0] && nextHeadRes[0].values[0]) {
+        const [queueId, memberId, seniorityNumber, activeSlotsEarned] = nextHeadRes[0].values[0];
+        db.run('UPDATE member_seniority_queue SET is_active_head = 1, current_slot_progress = 0, counted_in_slot_engine = 1 WHERE queue_id = ?', [queueId]);
+        return { queueId, memberId, seniorityNumber, activeSlotsEarned, currentSlotProgress: 0 };
+      }
+      return null;
+    };
+
+    // Ensure an active head exists first
+    if (!getOrPromoteActiveHead()) return;
+
+    // Fetch all uncounted qualifying activations in strict chronological seniority order
+    const uncountedRes = db.exec(
+      'SELECT queue_id, member_id, seniority_number FROM member_seniority_queue WHERE level_number = ? AND COALESCE(counted_in_slot_engine, 0) = 0 ORDER BY seniority_number ASC',
+      [lvl]
+    );
+
+    if (!uncountedRes[0] || uncountedRes[0].values.length === 0) {
       return;
     }
 
-    const [headQueueId, headMemberId, headSenNum, currentSlotsEarned] = headRes[0].values[0];
-    const maxSlots = levelConfig.max_slots_per_member;
-    const reqPerSlot = levelConfig.required_qualifying_count;
-    const slotIncentive = levelConfig.incentive_amount_per_slot;
-
-    // Total members in queue after head
-    const countRes = db.exec('SELECT COUNT(*) FROM member_seniority_queue WHERE level_number = ? AND seniority_number > ?', [lvl, headSenNum]);
-    const membersAfterHead = countRes[0]?.values[0]?.[0] || 0;
-
-    let slotsEarned = currentSlotsEarned;
     const nowIso = new Date().toISOString();
 
-    for (let slot = slotsEarned + 1; slot <= maxSlots; slot++) {
-      const requiredMembers = slot * reqPerSlot;
-      if (membersAfterHead >= requiredMembers) {
-        // Open this slot
-        try {
-          db.run(`
-            INSERT INTO seniority_slot_ledger (
-              level_number, seniority_queue_id, member_id, slot_number,
-              required_qualifying_count, completed_qualifying_count,
-              slot_opened_at, incentive_amount, eligibility_status,
-              admin_review_status, payment_status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ELIGIBLE', 'APPROVED', 'APPROVED_FOR_PAYMENT', ?)
-          `, [lvl, headQueueId, headMemberId, slot, reqPerSlot, reqPerSlot, nowIso, slotIncentive, nowIso]);
+    // Process each qualifying activation strictly one by one (Incremental Counting)
+    for (const row of uncountedRes[0].values) {
+      const [activatingQueueId] = row;
 
-          slotsEarned = slot;
-          db.run('UPDATE member_seniority_queue SET active_slots_earned = ? WHERE queue_id = ?', [slotsEarned, headQueueId]);
-        } catch (_) {}
+      // Mark this activation as consumed/counted immediately so it is never counted twice
+      db.run('UPDATE member_seniority_queue SET counted_in_slot_engine = 1 WHERE queue_id = ?', [activatingQueueId]);
+
+      const head = getOrPromoteActiveHead();
+      if (!head) break;
+
+      // Never count the head's own queue row toward its own slots
+      if (activatingQueueId === head.queueId) continue;
+
+      const newProgress = (head.currentSlotProgress || 0) + 1;
+
+      if (newProgress >= reqPerSlot) {
+        // Open AT MOST ONE slot per qualifying activation threshold reached (never complete all slots at once)
+        const nextSlot = head.activeSlotsEarned + 1;
+        if (nextSlot <= maxSlots) {
+          try {
+            db.run(`
+              INSERT INTO seniority_slot_ledger (
+                level_number, seniority_queue_id, member_id, slot_number,
+                required_qualifying_count, completed_qualifying_count,
+                slot_opened_at, incentive_amount, eligibility_status,
+                admin_review_status, payment_status, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ELIGIBLE', 'APPROVED', 'APPROVED_FOR_PAYMENT', ?)
+            `, [lvl, head.queueId, head.memberId, nextSlot, reqPerSlot, reqPerSlot, nowIso, slotIncentive, nowIso]);
+          } catch (_) {}
+
+          // Reset current_slot_progress cleanly to 0 for the next slot
+          db.run(
+            'UPDATE member_seniority_queue SET active_slots_earned = ?, current_slot_progress = 0 WHERE queue_id = ?',
+            [nextSlot, head.queueId]
+          );
+
+          // If head earned all max slots, mark COMPLETED and advance head to next ACTIVE member with progress = 0
+          if (nextSlot >= maxSlots) {
+            db.run("UPDATE member_seniority_queue SET queue_status = 'COMPLETED', is_active_head = 0, current_slot_progress = 0 WHERE queue_id = ?", [head.queueId]);
+            const nextCandidate = db.exec(
+              "SELECT queue_id, member_id, seniority_number FROM member_seniority_queue WHERE level_number = ? AND queue_status = 'ACTIVE' ORDER BY seniority_number ASC LIMIT 1",
+              [lvl]
+            );
+            if (nextCandidate[0] && nextCandidate[0].values[0]) {
+              const [nextQueueId, nextMemberId, nextSenNum] = nextCandidate[0].values[0];
+              db.run('UPDATE member_seniority_queue SET is_active_head = 1, current_slot_progress = 0 WHERE queue_id = ?', [nextQueueId]);
+              console.log(`[Seniority Engine] Level ${lvl} Head advanced to Member ${nextMemberId} (Seniority #${nextSenNum})`);
+            }
+          }
+        }
       } else {
-        break;
+        // Increment progress without opening a slot yet
+        db.run('UPDATE member_seniority_queue SET current_slot_progress = ? WHERE queue_id = ?', [newProgress, head.queueId]);
       }
     }
 
-    // If head earned all max slots, mark COMPLETED and advance head to next member
-    if (slotsEarned >= maxSlots) {
-      db.run("UPDATE member_seniority_queue SET queue_status = 'COMPLETED', is_active_head = 0 WHERE queue_id = ?", [headQueueId]);
-      
-      const nextCandidate = db.exec("SELECT queue_id, member_id, seniority_number FROM member_seniority_queue WHERE level_number = ? AND queue_status = 'ACTIVE' ORDER BY seniority_number ASC LIMIT 1", [lvl]);
-      if (nextCandidate[0] && nextCandidate[0].values[0]) {
-        const [nextQueueId, nextMemberId, nextSenNum] = nextCandidate[0].values[0];
-        db.run('UPDATE member_seniority_queue SET is_active_head = 1 WHERE queue_id = ?', [nextQueueId]);
-        console.log(`[Seniority Engine] Level ${lvl} Head advanced to Member ${nextMemberId} (Seniority #${nextSenNum})`);
-      }
+    if (!options.skipPersist) {
+      persistDatabase();
     }
-
-    persistDatabase();
   },
 
   // ---------------------------------------------------------------------------

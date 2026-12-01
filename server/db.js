@@ -45,6 +45,9 @@ export async function initDatabase() {
   // Seed default payment config
   seedPaymentConfig(dbInstance);
 
+  // Auto-migrate incremental slot columns & activation bonus uniqueness index
+  migrateIncrementalSlotAndWalletSchema(dbInstance);
+
   persistDatabase();
   return dbInstance;
 }
@@ -230,5 +233,36 @@ function seedPaymentConfig(db) {
       `, [nowIso]);
       console.log('[DB] Updated Admin payment config with dual accounts.');
     }
+  }
+}
+
+function migrateIncrementalSlotAndWalletSchema(db) {
+  try {
+    const qInfo = db.exec('PRAGMA table_info(member_seniority_queue)');
+    const qCols = (qInfo[0]?.values || []).map(r => r[1]);
+
+    if (!qCols.includes('current_slot_progress')) {
+      db.run('ALTER TABLE member_seniority_queue ADD COLUMN current_slot_progress INTEGER NOT NULL DEFAULT 0');
+      console.log('[DB] Migrated member_seniority_queue: added current_slot_progress');
+    }
+
+    if (!qCols.includes('counted_in_slot_engine')) {
+      db.run('ALTER TABLE member_seniority_queue ADD COLUMN counted_in_slot_engine INTEGER NOT NULL DEFAULT 0');
+      // Mark pre-existing historical rows as already counted so they do not retroactively flood new slot counts
+      db.run('UPDATE member_seniority_queue SET counted_in_slot_engine = 1');
+      console.log('[DB] Migrated member_seniority_queue: added counted_in_slot_engine (historical rows marked counted)');
+    }
+  } catch (err) {
+    console.error('[DB] Incremental slot migration error:', err.message);
+  }
+
+  try {
+    db.run(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_activation_bonus
+      ON unified_wallet_transactions(member_id, wallet_type, category)
+      WHERE category = 'MEMBERSHIP_ACTIVATION_BONUS'
+    `);
+  } catch (err) {
+    console.error('[DB] Activation bonus unique index error:', err.message);
   }
 }

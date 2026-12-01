@@ -67,24 +67,27 @@ export const referralService = {
     };
   },
 
-  // 3. Four-Tier Referral Commission Distribution (Strict 4 Tiers)
-  distributeFourTierReferrals(sourceActivationId, newMemberId, directSponsorId) {
+  // 3. Four-Tier Referral Commission Distribution (Strict 4 Tiers: L1=₹20, L2=₹30, L3=₹50, L4=₹100)
+  distributeFourTierReferrals(sourceActivationId, newMemberId, directSponsorId, options = {}) {
     const db = getDb();
     if (!db) return { success: false, error: 'Database not initialized' };
 
     const tierRates = [
-      { tier: 1, amount: 100.0 },
-      { tier: 2, amount: 50.0 },
-      { tier: 3, amount: 25.0 },
-      { tier: 4, amount: 25.0 }
+      { tier: 1, amount: 20.0 },
+      { tier: 2, amount: 30.0 },
+      { tier: 3, amount: 50.0 },
+      { tier: 4, amount: 100.0 }
     ];
 
     let currentBeneficiary = directSponsorId ? directSponsorId.trim().toUpperCase() : null;
     const nowIso = new Date().toISOString();
     const distributed = [];
+    const visited = new Set();
 
     for (const rate of tierRates) {
       if (!currentBeneficiary) break;
+      if (visited.has(currentBeneficiary)) break; // Guard against circular loops
+      visited.add(currentBeneficiary);
 
       // Lookup beneficiary in database
       const userRes = db.exec('SELECT id, member_id, name, sponsor_id, membership_status FROM users WHERE UPPER(member_id) = ?', [currentBeneficiary]);
@@ -92,61 +95,66 @@ export const referralService = {
 
       const [beneficiaryUserId, beneficiaryMemberId, beneficiaryName, nextSponsorId, beneficiaryStatus] = userRes[0].values[0];
 
-      // Insert into four_tier_referral_ledger
-      try {
-        db.run(`
-          INSERT INTO four_tier_referral_ledger (
-            source_activation_id, new_member_id, beneficiary_member_id,
-            referral_tier, incentive_amount, commission_status, created_at
-          ) VALUES (?, ?, ?, ?, ?, 'CREDITED', ?)
-        `, [sourceActivationId, newMemberId, beneficiaryMemberId, rate.tier, rate.amount, nowIso]);
+      // Only credit eligible ACTIVE members for referral activations
+      if (beneficiaryStatus === 'ACTIVE') {
+        // Insert into four_tier_referral_ledger (UNIQUE constraint prevents duplicate payouts)
+        try {
+          db.run(`
+            INSERT INTO four_tier_referral_ledger (
+              source_activation_id, new_member_id, beneficiary_member_id,
+              referral_tier, incentive_amount, commission_status, created_at
+            ) VALUES (?, ?, ?, ?, ?, 'CREDITED', ?)
+          `, [sourceActivationId, newMemberId, beneficiaryMemberId, rate.tier, rate.amount, nowIso]);
 
-        // Credit beneficiary wallet (Withdrawal Cash)
-        db.run(`
-          INSERT INTO unified_wallets (user_id, member_id, shopping_cash_balance, mg_coin_balance, withdrawal_cash_balance, lifetime_earnings, updated_at)
-          VALUES (?, ?, 0.0, 0.0, ?, ?, ?)
-          ON CONFLICT(member_id) DO UPDATE SET
-            withdrawal_cash_balance = withdrawal_cash_balance + ?,
-            lifetime_earnings = lifetime_earnings + ?,
-            updated_at = ?
-        `, [
-          beneficiaryUserId, beneficiaryMemberId, rate.amount, rate.amount, nowIso,
-          rate.amount, rate.amount, nowIso
-        ]);
+          // Credit beneficiary wallet (Withdrawal Cash)
+          db.run(`
+            INSERT INTO unified_wallets (user_id, member_id, shopping_cash_balance, mg_coin_balance, withdrawal_cash_balance, lifetime_earnings, updated_at)
+            VALUES (?, ?, 0.0, 0.0, ?, ?, ?)
+            ON CONFLICT(member_id) DO UPDATE SET
+              withdrawal_cash_balance = withdrawal_cash_balance + ?,
+              lifetime_earnings = lifetime_earnings + ?,
+              updated_at = ?
+          `, [
+            beneficiaryUserId, beneficiaryMemberId, rate.amount, rate.amount, nowIso,
+            rate.amount, rate.amount, nowIso
+          ]);
 
-        // Fetch balance after
-        const balRes = db.exec('SELECT withdrawal_cash_balance FROM unified_wallets WHERE member_id = ?', [beneficiaryMemberId]);
-        const balanceAfter = balRes[0]?.values[0]?.[0] || rate.amount;
+          // Fetch balance after
+          const balRes = db.exec('SELECT withdrawal_cash_balance FROM unified_wallets WHERE member_id = ?', [beneficiaryMemberId]);
+          const balanceAfter = balRes[0]?.values[0]?.[0] || rate.amount;
 
-        // Log transaction
-        db.run(`
-          INSERT INTO unified_wallet_transactions (
-            member_id, wallet_type, type, category, amount, balance_after,
-            reference_id, description, created_at
-          ) VALUES (?, 'WITHDRAWAL_CASH', 'CREDIT', 'REFERRAL_INCENTIVE', ?, ?, ?, ?, ?)
-        `, [
-          beneficiaryMemberId,
-          rate.amount,
-          balanceAfter,
-          sourceActivationId,
-          `Tier ${rate.tier} Direct/Team Referral Commission from ${newMemberId}`,
-          nowIso
-        ]);
+          // Log transaction
+          db.run(`
+            INSERT INTO unified_wallet_transactions (
+              member_id, wallet_type, type, category, amount, balance_after,
+              reference_id, description, created_at
+            ) VALUES (?, 'WITHDRAWAL_CASH', 'CREDIT', 'REFERRAL_INCENTIVE', ?, ?, ?, ?, ?)
+          `, [
+            beneficiaryMemberId,
+            rate.amount,
+            balanceAfter,
+            sourceActivationId,
+            `L${rate.tier} Referral Activation Commission (₹${rate.amount}) from ${newMemberId}`,
+            nowIso
+          ]);
 
-        distributed.push({
-          tier: rate.tier,
-          beneficiary: beneficiaryMemberId,
-          name: beneficiaryName,
-          amount: rate.amount
-        });
-      } catch (err) {
-        console.error(`[ReferralService] Failed to credit tier ${rate.tier} to ${beneficiaryMemberId}:`, err);
+          distributed.push({
+            tier: rate.tier,
+            beneficiary: beneficiaryMemberId,
+            name: beneficiaryName,
+            amount: rate.amount
+          });
+        } catch (err) {
+          console.error(`[ReferralService] Failed/Duplicate credit L${rate.tier} to ${beneficiaryMemberId}:`, err.message);
+        }
       }
 
       currentBeneficiary = nextSponsorId ? nextSponsorId.trim().toUpperCase() : null;
     }
 
-    persistDatabase();
+    if (!options.skipPersist) {
+      persistDatabase();
+    }
     return { success: true, sourceActivationId, newMemberId, distributed };
   },
 

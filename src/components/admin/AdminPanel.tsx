@@ -26,7 +26,11 @@ import {
   ShieldCheck,
   Building,
   Menu,
-  Clock
+  Clock,
+  Eye,
+  ExternalLink,
+  Upload,
+  Image as ImageIcon
 } from 'lucide-react';
 import {
   MembershipApplication,
@@ -67,6 +71,9 @@ export const AdminPanel: React.FC = () => {
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
 
   // Modals
+  const [approvalModalApp, setApprovalModalApp] = useState<MembershipApplication | null>(null);
+  const [isApprovingApp, setIsApprovingApp] = useState(false);
+
   const [payoutModalReq, setPayoutModalReq] = useState<WithdrawalRequest | null>(null);
   const [payoutUtr, setPayoutUtr] = useState('');
   const [payoutRemarks, setPayoutRemarks] = useState('');
@@ -296,16 +303,29 @@ export const AdminPanel: React.FC = () => {
   }, [activeTab, selectedLevel, appFilter]);
 
   // Actions
-  const handleApproveApp = async (id: number) => {
+  const handleConfirmApproveApp = async () => {
+    if (!approvalModalApp || isApprovingApp) return;
+    setIsApprovingApp(true);
     try {
-      const res = await fetch(`/api/admin/applications/${id}/approve`, {
+      const res = await fetch(`/api/admin/applications/${approvalModalApp.id}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-admin-id': 'Admin' },
-        body: JSON.stringify({ notes: 'Approved via Admin Panel' })
+        body: JSON.stringify({ notes: 'Verified payment screenshot & approved via Admin Confirmation Modal' })
       });
       const data = await res.json();
       if (data.success) {
-        setStatusMessage({ text: `Application ${data.result.applicationCode} approved! Member ${data.result.memberId} is now Active (Seniority #${data.result.seniorityNumber}).`, type: 'success' });
+        if (data.result?.duplicatePrevented) {
+          setStatusMessage({
+            text: `Member ${data.result.memberId} was already approved. Duplicate credit prevented.`,
+            type: 'success'
+          });
+        } else {
+          setStatusMessage({
+            text: `Application ${data.result.applicationCode} approved! Member ${data.result.memberId} is now ACTIVE (Seniority #${data.result.seniorityNumber}) • ₹1,000 Shopping Cash + 1,000 MG Coins credited.`,
+            type: 'success'
+          });
+        }
+        setApprovalModalApp(null);
         fetchApplications();
         fetchDashboardStats();
       } else {
@@ -313,6 +333,8 @@ export const AdminPanel: React.FC = () => {
       }
     } catch (err: any) {
       setStatusMessage({ text: err.message || 'Error', type: 'error' });
+    } finally {
+      setIsApprovingApp(false);
     }
   };
 
@@ -563,6 +585,7 @@ export const AdminPanel: React.FC = () => {
                       <th className="p-3">Member ID / Name</th>
                       <th className="p-3">Sponsor ID</th>
                       <th className="p-3">Bank UTR</th>
+                      <th className="p-3">Screenshot</th>
                       <th className="p-3">Status</th>
                       <th className="p-3">Submitted</th>
                       <th className="p-3">Actions</th>
@@ -579,6 +602,20 @@ export const AdminPanel: React.FC = () => {
                         <td className="p-3 font-mono text-gray-600">{app.sponsor_id || 'None (Direct)'}</td>
                         <td className="p-3 font-mono font-black text-darkbrown-900">{app.payment_utr}</td>
                         <td className="p-3">
+                          {app.payment_screenshot_url ? (
+                            <button
+                              type="button"
+                              onClick={() => setApprovalModalApp(app)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10px]"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>View Proof</span>
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-gray-400">No Image</span>
+                          )}
+                        </td>
+                        <td className="p-3">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                             app.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
                             app.status === 'REJECTED' ? 'bg-red-100 text-red-800' :
@@ -592,7 +629,7 @@ export const AdminPanel: React.FC = () => {
                           {app.status === 'PENDING' ? (
                             <div className="flex items-center gap-1.5">
                               <button
-                                onClick={() => handleApproveApp(app.id)}
+                                onClick={() => setApprovalModalApp(app)}
                                 className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] shadow-2xs flex items-center gap-1"
                               >
                                 <Check className="w-3 h-3" />
@@ -733,7 +770,16 @@ export const AdminPanel: React.FC = () => {
                           <td className="p-3 font-mono font-black text-amber-900">#{qm.seniority_number}</td>
                           <td className="p-3 font-mono font-bold">{qm.member_id}</td>
                           <td className="p-3">{qm.member_name || '—'}</td>
-                          <td className="p-3 font-bold text-emerald-700">{qm.active_slots_earned} / 5</td>
+                          <td className="p-3 font-bold text-emerald-700">
+                            <div>
+                              {qm.active_slots_earned} / {levels.find(l => l.level_number === selectedLevel)?.max_slots_per_member || 5}
+                            </div>
+                            {qm.is_active_head === 1 && qm.queue_status === 'ACTIVE' && (
+                              <div className="text-[10px] text-amber-800 font-semibold">
+                                Next Slot Progress: {qm.current_slot_progress || 0} / {levels.find(l => l.level_number === selectedLevel)?.required_qualifying_count || 5}
+                              </div>
+                            )}
+                          </td>
                           <td className="p-3">
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                               qm.queue_status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'
@@ -1167,7 +1213,7 @@ export const AdminPanel: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <div>
                     <h3 className="text-base font-black text-darkbrown-900">4-Tier Referral Commission Ledger</h3>
-                    <p className="text-xs text-gray-500">Tier 1: ₹100 • Tier 2: ₹50 • Tier 3: ₹25 • Tier 4: ₹25</p>
+                    <p className="text-xs text-gray-500">L1: ₹20 • L2: ₹30 • L3: ₹50 • L4: ₹100</p>
                   </div>
                   <span className="text-xs font-bold px-3 py-1 rounded-full bg-purple-100 text-purple-900">
                     {refIncomeLedger.length} Ledger Entries
@@ -1769,6 +1815,49 @@ export const AdminPanel: React.FC = () => {
                       />
                     </div>
                   </div>
+
+                  {/* Optional Custom QR Image Upload for Account 1 */}
+                  <div className="pt-1">
+                    <label className="block font-bold mb-1 text-[11px]">Custom QR Code Image (Optional — auto-generated from UPI ID if empty)</label>
+                    <div className="flex items-center gap-2">
+                      <label className="px-3 py-1.5 rounded-lg bg-white border border-cream-300 hover:bg-cream-50 cursor-pointer text-[11px] font-bold flex items-center gap-1.5">
+                        <Upload className="w-3.5 h-3.5 text-amber-600" />
+                        <span>{paymentConfig.qr_code_url_1 ? 'Replace QR Image' : 'Upload QR Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/jpg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                setPaymentConfig({
+                                  ...paymentConfig,
+                                  qr_code_url_1: reader.result,
+                                  qr_code_url: (paymentConfig.primary_account || '1') === '1' ? reader.result : paymentConfig.qr_code_url
+                                });
+                              }
+                            };
+                            reader.readAsDataURL(f);
+                          }}
+                        />
+                      </label>
+                      {paymentConfig.qr_code_url_1 && (
+                        <>
+                          <img src={paymentConfig.qr_code_url_1} alt="QR 1" className="w-9 h-9 rounded-lg object-contain border border-cream-300 bg-white" />
+                          <button
+                            type="button"
+                            onClick={() => setPaymentConfig({ ...paymentConfig, qr_code_url_1: '' })}
+                            className="text-[11px] text-red-600 font-bold hover:underline"
+                          >
+                            Clear
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 {/* ACCOUNT 2 */}
@@ -1873,6 +1962,49 @@ export const AdminPanel: React.FC = () => {
                       />
                     </div>
                   </div>
+
+                  {/* Optional Custom QR Image Upload for Account 2 */}
+                  <div className="pt-1">
+                    <label className="block font-bold mb-1 text-[11px]">Custom QR Code Image (Optional — auto-generated from UPI ID if empty)</label>
+                    <div className="flex items-center gap-2">
+                      <label className="px-3 py-1.5 rounded-lg bg-white border border-cream-300 hover:bg-cream-50 cursor-pointer text-[11px] font-bold flex items-center gap-1.5">
+                        <Upload className="w-3.5 h-3.5 text-amber-600" />
+                        <span>{paymentConfig.qr_code_url_2 ? 'Replace QR Image' : 'Upload QR Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/jpg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                setPaymentConfig({
+                                  ...paymentConfig,
+                                  qr_code_url_2: reader.result,
+                                  qr_code_url: paymentConfig.primary_account === '2' ? reader.result : paymentConfig.qr_code_url
+                                });
+                              }
+                            };
+                            reader.readAsDataURL(f);
+                          }}
+                        />
+                      </label>
+                      {paymentConfig.qr_code_url_2 && (
+                        <>
+                          <img src={paymentConfig.qr_code_url_2} alt="QR 2" className="w-9 h-9 rounded-lg object-contain border border-cream-300 bg-white" />
+                          <button
+                            type="button"
+                            onClick={() => setPaymentConfig({ ...paymentConfig, qr_code_url_2: '' })}
+                            className="text-[11px] text-red-600 font-bold hover:underline"
+                          >
+                            Clear
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1891,6 +2023,134 @@ export const AdminPanel: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* MODAL: MEMBERSHIP APPROVAL VERIFICATION & YES / NO CONFIRMATION */}
+      {approvalModalApp && (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-white rounded-3xl border border-cream-300 p-6 max-w-2xl w-full shadow-2xl space-y-5 my-8">
+            <div className="flex items-center justify-between border-b border-cream-200 pb-3">
+              <h3 className="text-base font-black text-darkbrown-900 flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                <span>Verify Payment & Confirm Membership Approval</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => !isApprovingApp && setApprovalModalApp(null)}
+                className="p-1 rounded-lg hover:bg-cream-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Member & Payment Details Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-cream-50 p-4 rounded-2xl border border-cream-200 text-xs">
+              <div><span className="text-gray-500">Application Code:</span> <strong className="font-mono text-amber-900">{approvalModalApp.application_code}</strong></div>
+              <div><span className="text-gray-500">Member ID:</span> <strong className="font-mono text-darkbrown-900">{approvalModalApp.member_id}</strong></div>
+              <div><span className="text-gray-500">Member Name:</span> <strong className="text-darkbrown-900">{approvalModalApp.member_name || 'N/A'}</strong></div>
+              <div><span className="text-gray-500">Phone:</span> <strong className="font-mono">{approvalModalApp.member_phone || 'N/A'}</strong></div>
+              <div><span className="text-gray-500">Email:</span> <strong>{approvalModalApp.member_email || 'N/A'}</strong></div>
+              <div><span className="text-gray-500">Sponsor ID:</span> <strong className="font-mono text-purple-800">{approvalModalApp.sponsor_id || 'Direct (None)'}</strong></div>
+              <div><span className="text-gray-500">Payment Method:</span> <strong>{approvalModalApp.payment_method}</strong></div>
+              <div><span className="text-gray-500">Amount Paid:</span> <strong className="text-emerald-700">₹{(approvalModalApp.fee_amount || 1100).toLocaleString()}</strong></div>
+              <div className="sm:col-span-2 pt-1 border-t border-cream-200">
+                <span className="text-gray-500">Bank UTR / Ref Number:</span>{' '}
+                <strong className="font-mono text-sm text-darkbrown-900 select-all">{approvalModalApp.payment_utr}</strong>
+              </div>
+              <div className="sm:col-span-2 text-[11px] text-gray-500">
+                Submitted: {new Date(approvalModalApp.created_at).toLocaleString()}
+              </div>
+            </div>
+
+            {/* Payment Screenshot Viewer */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-darkbrown-900 flex items-center gap-1.5">
+                  <ImageIcon className="w-4 h-4 text-amber-600" />
+                  <span>Uploaded Payment Screenshot</span>
+                </span>
+                {approvalModalApp.payment_screenshot_url && (
+                  <a
+                    href={approvalModalApp.payment_screenshot_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] font-bold text-amber-800 hover:underline flex items-center gap-1"
+                  >
+                    <span>Open Full Size</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+
+              {approvalModalApp.payment_screenshot_url ? (
+                <div className="bg-cream-100 rounded-2xl border border-cream-300 p-3 flex items-center justify-center max-h-72 overflow-hidden">
+                  <img
+                    src={approvalModalApp.payment_screenshot_url}
+                    alt="Member Payment Proof Screenshot"
+                    className="max-h-64 w-auto object-contain rounded-xl shadow-xs bg-white"
+                  />
+                </div>
+              ) : (
+                <div className="p-6 rounded-2xl border border-dashed border-amber-300 bg-amber-50/50 text-center text-xs text-amber-900">
+                  No payment screenshot was uploaded with this application. Please verify Bank UTR manually.
+                </div>
+              )}
+            </div>
+
+            {/* Activation Credit & Rule Notice */}
+            {approvalModalApp.status === 'PENDING' && (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
+                <div className="font-black text-emerald-900">On Clicking &ldquo;Yes, Approve Membership&rdquo;:</div>
+                <ul className="list-disc list-inside text-[11px] text-emerald-800 space-y-0.5">
+                  <li>Member Status becomes <strong>ACTIVE</strong> & joins Level 1 Seniority Queue</li>
+                  <li><strong>₹1,000 Shopping Cash</strong> credited to Shopping Cash Wallet (One-Time)</li>
+                  <li><strong>1,000 MG Coins</strong> credited to MG Coin Wallet (One-Time)</li>
+                  <li>Eligible 4-Tier Referral Income distributed (<strong>L1: ₹20, L2: ₹30, L3: ₹50, L4: ₹100</strong>)</li>
+                </ul>
+              </div>
+            )}
+
+            {/* Final Yes / No Confirmation Footer */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-cream-200">
+              {approvalModalApp.status === 'PENDING' ? (
+                <>
+                  <span className="text-xs font-black text-darkbrown-900">
+                    Confirm final approval for {approvalModalApp.member_id}?
+                  </span>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={isApprovingApp}
+                      onClick={() => setApprovalModalApp(null)}
+                      className="px-5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-darkbrown-900 font-black text-xs transition-all"
+                    >
+                      No, Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isApprovingApp}
+                      onClick={handleConfirmApproveApp}
+                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md flex items-center gap-1.5 transition-all disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>{isApprovingApp ? 'Approving...' : 'Yes, Approve Membership'}</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="w-full flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setApprovalModalApp(null)}
+                    className="px-5 py-2 rounded-xl bg-darkbrown-900 text-white font-black text-xs"
+                  >
+                    Close
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: PROCESS CASH PAYOUT WITH BANK UTR */}
       {payoutModalReq && (

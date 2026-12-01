@@ -199,7 +199,7 @@ export const PortalHub: React.FC<PortalHubProps> = ({ onNavigate, onSelectReferr
 
           <div className="bg-white p-4 rounded-2xl border border-cream-200 space-y-1">
             <span className="font-bold text-gray-500 uppercase tracking-wider text-[10px]">Referral Ceiling</span>
-            <div className="font-mono font-black text-darkbrown-900">Strict 4 Tiers (100 / 50 / 25 / 25)</div>
+            <div className="font-mono font-black text-darkbrown-900">Strict 4 Tiers (₹20 / ₹30 / ₹50 / ₹100)</div>
             <p className="text-gray-500 text-[11px]">Hard stops at Tier 4. Locked sponsor assignment via /join/:refCode.</p>
           </div>
 

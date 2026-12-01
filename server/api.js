@@ -181,13 +181,21 @@ apiRouter.get('/membership/payment-config', (req, res) => {
 apiRouter.post('/membership/submit-payment', (req, res) => {
   try {
     const memberId = req.body.memberId || req.body.member_id;
-    const { paymentUtr, paymentScreenshotUrl, paymentMethod } = req.body;
+    const {
+      paymentUtr,
+      paymentScreenshotUrl,
+      paymentScreenshotData,
+      paymentScreenshotFilename,
+      paymentMethod
+    } = req.body;
     if (!memberId) {
       return res.status(400).json({ success: false, error: 'Member ID is required.' });
     }
     const result = membershipService.submitPaymentProof(memberId, {
       paymentUtr,
       paymentScreenshotUrl,
+      paymentScreenshotData,
+      paymentScreenshotFilename,
       paymentMethod
     });
     res.json({ success: true, result });

@@ -53,7 +53,7 @@ export const ReferralHub: React.FC<ReferralHubProps> = ({ user }) => {
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
 
-  const tierRates = { 1: 100, 2: 50, 3: 25, 4: 25 };
+  const tierRates = { 1: 20, 2: 30, 3: 50, 4: 100 };
   const currentTierMembers = referralData?.network?.[activeTierTab] || [];
 
   return (
@@ -198,7 +198,7 @@ export const ReferralHub: React.FC<ReferralHubProps> = ({ user }) => {
               <span>Four-Level Referral Team Network</span>
             </h4>
             <p className="text-[11px] text-gray-500">
-              Strict 4-tier commission architecture (Tier 1: ₹100, Tier 2: ₹50, Tier 3: ₹25, Tier 4: ₹25).
+              Strict 4-tier commission architecture (L1: ₹20, L2: ₹30, L3: ₹50, L4: ₹100).
             </p>
           </div>
 

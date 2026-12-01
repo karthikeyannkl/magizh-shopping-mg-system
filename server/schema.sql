@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS member_seniority_queue (
   seniority_number INTEGER NOT NULL,
   approval_timestamp TEXT NOT NULL,
   active_slots_earned INTEGER NOT NULL DEFAULT 0,
+  current_slot_progress INTEGER NOT NULL DEFAULT 0,
+  counted_in_slot_engine INTEGER NOT NULL DEFAULT 0,
   is_active_head INTEGER NOT NULL DEFAULT 0,
   queue_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK(queue_status IN ('ACTIVE', 'COMPLETED', 'CLOSED')),
   created_at TEXT NOT NULL,
@@ -180,6 +182,7 @@ CREATE TABLE IF NOT EXISTS unified_wallet_transactions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_wallet_tx_member ON unified_wallet_transactions(member_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_activation_bonus ON unified_wallet_transactions(member_id, wallet_type, category) WHERE category = 'MEMBERSHIP_ACTIVATION_BONUS';
 
 -- 10. RETAIL SALES PROFIT & SOLVENCY ACCOUNTING LEDGER
 CREATE TABLE IF NOT EXISTS retail_sales_profit_ledger (

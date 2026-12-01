@@ -1,6 +1,51 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { getDb, persistDatabase } from '../db.js';
 import { referralService } from './referralService.js';
 import { mgSeniorityQueueService } from './mgSeniorityQueueService.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const UPLOADS_ROOT = path.join(__dirname, '..', 'uploads');
+
+function saveBase64ImageToDisk(dataUrl, subFolder, filePrefix) {
+  if (!dataUrl || typeof dataUrl !== 'string') return '';
+  const trimmed = dataUrl.trim();
+  // If already a URL or relative upload path, keep as-is
+  if (!trimmed.startsWith('data:image/')) {
+    return trimmed;
+  }
+
+  const match = trimmed.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,(.+)$/i);
+  if (!match) {
+    throw new Error('Invalid image file format. Only PNG, JPG, JPEG, WEBP, or GIF images are allowed.');
+  }
+
+  const rawExt = match[1].toLowerCase();
+  const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
+  const base64Body = match[2];
+  const buffer = Buffer.from(base64Body, 'base64');
+
+  if (buffer.length === 0) {
+    throw new Error('Uploaded image file is empty.');
+  }
+  if (buffer.length > 6 * 1024 * 1024) {
+    throw new Error('Image file is too large. Maximum allowed size is 6 MB.');
+  }
+
+  const targetDir = path.join(UPLOADS_ROOT, subFolder);
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true });
+  }
+
+  const safePrefix = filePrefix.replace(/[^A-Za-z0-9_-]/g, '');
+  const filename = `${safePrefix}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.${ext}`;
+  const fullPath = path.join(targetDir, filename);
+  fs.writeFileSync(fullPath, buffer);
+
+  return `/uploads/${subFolder}/${filename}`;
+}
 
 export const membershipService = {
   // 1. Register Member with Sponsor Link
@@ -101,8 +146,8 @@ export const membershipService = {
     return profile;
   },
 
-  // 2. Submit ₹1,100 Activation Payment Proof
-  submitPaymentProof(memberId, { paymentUtr, paymentScreenshotUrl = '', paymentMethod = 'UPI' }) {
+  // 2. Submit ₹1,100 Activation Payment Proof (Supports Direct Image Upload + Legacy URL fallback)
+  submitPaymentProof(memberId, { paymentUtr, paymentScreenshotUrl = '', paymentScreenshotData = '', paymentMethod = 'UPI' }) {
     const db = getDb();
     if (!db) throw new Error('Database not initialized');
 
@@ -125,6 +170,14 @@ export const membershipService = {
       throw new Error('Member is already Active.');
     }
 
+    // Save uploaded screenshot image file to disk if base64 image data is provided
+    let storedScreenshotPath = (paymentScreenshotUrl || '').trim();
+    if (paymentScreenshotData && typeof paymentScreenshotData === 'string' && paymentScreenshotData.trim().startsWith('data:image/')) {
+      storedScreenshotPath = saveBase64ImageToDisk(paymentScreenshotData, 'screenshots', `PAY_${memId}`);
+    } else if (storedScreenshotPath.startsWith('data:image/')) {
+      storedScreenshotPath = saveBase64ImageToDisk(storedScreenshotPath, 'screenshots', `PAY_${memId}`);
+    }
+
     const appCode = `APP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 5).toUpperCase()}`;
     const nowIso = new Date().toISOString();
 
@@ -134,7 +187,7 @@ export const membershipService = {
         fee_amount, payment_method, payment_utr, payment_screenshot_url,
         status, created_at
       ) VALUES (?, ?, ?, ?, 1100.0, ?, ?, ?, 'PENDING', ?)
-    `, [appCode, userId, memId, sponsorId, paymentMethod, paymentUtr.trim(), paymentScreenshotUrl, nowIso]);
+    `, [appCode, userId, memId, sponsorId, paymentMethod, paymentUtr.trim(), storedScreenshotPath, nowIso]);
 
     db.run("UPDATE users SET membership_status = 'PAYMENT_SUBMITTED', updated_at = ? WHERE id = ?", [nowIso, userId]);
 
@@ -147,11 +200,11 @@ export const membershipService = {
       status: 'PAYMENT_SUBMITTED',
       fee: 1100.0,
       utr: paymentUtr.trim(),
-      screenshotUrl: paymentScreenshotUrl
+      screenshotUrl: storedScreenshotPath
     };
   },
 
-  // 3. Admin Approve Membership Application
+  // 3. Admin Approve Membership Application (Atomic & Idempotent Dual Wallet Credit)
   approveApplication(applicationId, adminId = 'Admin', adminNotes = 'Approved ₹1,100 activation payment') {
     const db = getDb();
     if (!db) throw new Error('Database not initialized');
@@ -165,51 +218,169 @@ export const membershipService = {
     const app = {};
     cols.forEach((c, idx) => app[c] = appRes[0].values[0][idx]);
 
+    const cleanMemberId = (app.member_id || '').trim().toUpperCase();
+
+    // Strict Idempotency Check 1: Application already approved
     if (app.status === 'APPROVED') {
-      return { success: true, message: 'Already approved.', application: app };
+      return {
+        success: true,
+        alreadyApproved: true,
+        duplicatePrevented: true,
+        message: 'Already approved. Duplicate wallet credit prevented.',
+        applicationCode: app.application_code,
+        memberId: cleanMemberId,
+        status: 'ACTIVE',
+        application: app
+      };
+    }
+
+    // Strict Idempotency Check 2: User already ACTIVE or already received activation dual-wallet credit
+    const userStateRes = db.exec('SELECT membership_status FROM users WHERE id = ?', [app.user_id]);
+    const currentUserStatus = userStateRes[0]?.values[0]?.[0];
+    const existingBonusRes = db.exec(
+      "SELECT COUNT(*) FROM unified_wallet_transactions WHERE UPPER(member_id) = ? AND category = 'MEMBERSHIP_ACTIVATION_BONUS'",
+      [cleanMemberId]
+    );
+    const existingBonusCount = existingBonusRes[0]?.values[0]?.[0] || 0;
+
+    if (currentUserStatus === 'ACTIVE' || existingBonusCount > 0) {
+      // Mark application approved cleanly without re-crediting wallets or re-triggering seniority/referrals
+      const nowIsoSync = new Date().toISOString();
+      db.run(`
+        UPDATE membership_applications SET
+          status = 'APPROVED',
+          reviewed_by = ?,
+          reviewed_at = ?,
+          admin_notes = ?
+        WHERE id = ?
+      `, [adminId, nowIsoSync, `${adminNotes} (Idempotent sync - no duplicate credit)`, app.id]);
+      persistDatabase();
+
+      return {
+        success: true,
+        alreadyApproved: true,
+        duplicatePrevented: true,
+        message: 'Member already active / activation bonus already credited. Duplicate credit prevented.',
+        applicationCode: app.application_code,
+        memberId: cleanMemberId,
+        status: 'ACTIVE'
+      };
     }
 
     const nowIso = new Date().toISOString();
+    const ACTIVATION_SHOPPING_CASH = 1000.0;
+    const ACTIVATION_MG_COINS = 1000.0;
 
-    // 1. Update application status
-    db.run(`
-      UPDATE membership_applications SET
-        status = 'APPROVED',
-        reviewed_by = ?,
-        reviewed_at = ?,
-        admin_notes = ?
-      WHERE id = ?
-    `, [adminId, nowIso, adminNotes, app.id]);
+    // Atomic SQLite Transaction: ALL steps succeed together or ALL roll back cleanly
+    db.run('BEGIN TRANSACTION');
+    try {
+      // 1. Update application status
+      db.run(`
+        UPDATE membership_applications SET
+          status = 'APPROVED',
+          reviewed_by = ?,
+          reviewed_at = ?,
+          admin_notes = ?
+        WHERE id = ? AND status != 'APPROVED'
+      `, [adminId, nowIso, adminNotes, app.id]);
 
-    // 2. Activate user
-    db.run(`
-      UPDATE users SET
-        membership_status = 'ACTIVE',
-        membership_activated_at = ?,
-        updated_at = ?
-      WHERE id = ?
-    `, [nowIso, nowIso, app.user_id]);
+      // 2. Activate user
+      db.run(`
+        UPDATE users SET
+          membership_status = 'ACTIVE',
+          membership_activated_at = ?,
+          updated_at = ?
+        WHERE id = ?
+      `, [nowIso, nowIso, app.user_id]);
 
-    // 3. Assign sequential Level 1 Seniority Number
-    const senResult = mgSeniorityQueueService.assignSequentialSeniority(1, app.member_id, app.user_id, nowIso);
+      // 3. Dual Wallet Credit (Simultaneous & Atomic: +₹1,000 Shopping Cash AND +1,000 MG Coins)
+      db.run(`
+        INSERT INTO unified_wallets (
+          user_id, member_id, shopping_cash_balance, mg_coin_balance,
+          withdrawal_cash_balance, lifetime_earnings, updated_at
+        ) VALUES (?, ?, 0.0, 0.0, 0.0, 0.0, ?)
+        ON CONFLICT(member_id) DO NOTHING
+      `, [app.user_id, cleanMemberId, nowIso]);
 
-    // 4. Distribute 4-tier referral commissions
-    if (app.sponsor_id) {
-      referralService.distributeFourTierReferrals(app.application_code, app.member_id, app.sponsor_id);
+      db.run(`
+        UPDATE unified_wallets SET
+          shopping_cash_balance = shopping_cash_balance + ?,
+          mg_coin_balance = mg_coin_balance + ?,
+          updated_at = ?
+        WHERE UPPER(member_id) = ?
+      `, [ACTIVATION_SHOPPING_CASH, ACTIVATION_MG_COINS, nowIso, cleanMemberId]);
+
+      const balRes = db.exec(
+        'SELECT shopping_cash_balance, mg_coin_balance FROM unified_wallets WHERE UPPER(member_id) = ?',
+        [cleanMemberId]
+      );
+      const shoppingAfter = balRes[0]?.values[0]?.[0] ?? ACTIVATION_SHOPPING_CASH;
+      const mgCoinAfter = balRes[0]?.values[0]?.[1] ?? ACTIVATION_MG_COINS;
+
+      // Separate Ledger Entry 1: Shopping Cash (+₹1,000)
+      db.run(`
+        INSERT INTO unified_wallet_transactions (
+          member_id, wallet_type, type, category, amount, balance_after,
+          reference_id, description, created_at
+        ) VALUES (?, 'SHOPPING_CASH', 'CREDIT', 'MEMBERSHIP_ACTIVATION_BONUS', ?, ?, ?, ?, ?)
+      `, [
+        cleanMemberId,
+        ACTIVATION_SHOPPING_CASH,
+        shoppingAfter,
+        app.application_code,
+        'Membership Activation Bonus: ₹1,000 Shopping Cash credited upon Admin approval',
+        nowIso
+      ]);
+
+      // Separate Ledger Entry 2: MG Coin (+1,000 MG Coins)
+      db.run(`
+        INSERT INTO unified_wallet_transactions (
+          member_id, wallet_type, type, category, amount, balance_after,
+          reference_id, description, created_at
+        ) VALUES (?, 'MG_COIN', 'CREDIT', 'MEMBERSHIP_ACTIVATION_BONUS', ?, ?, ?, ?, ?)
+      `, [
+        cleanMemberId,
+        ACTIVATION_MG_COINS,
+        mgCoinAfter,
+        app.application_code,
+        'Membership Activation Bonus: 1,000 MG Coins credited upon Admin approval',
+        nowIso
+      ]);
+
+      // 4. Assign sequential Level 1 Seniority Number (automatically evaluates strict incremental slot counting once)
+      const senResult = mgSeniorityQueueService.assignSequentialSeniority(1, cleanMemberId, app.user_id, nowIso, { skipPersist: true });
+
+      // 5. Distribute 4-tier referral commissions (L1=₹20, L2=₹30, L3=₹50, L4=₹100)
+      let referralDist = null;
+      if (app.sponsor_id) {
+        referralDist = referralService.distributeFourTierReferrals(app.application_code, cleanMemberId, app.sponsor_id, { skipPersist: true });
+      }
+
+      db.run('COMMIT');
+      persistDatabase();
+
+      return {
+        success: true,
+        alreadyApproved: false,
+        duplicatePrevented: false,
+        applicationCode: app.application_code,
+        memberId: cleanMemberId,
+        seniorityNumber: senResult.seniorityNumber,
+        status: 'ACTIVE',
+        walletCredits: {
+          shoppingCashCredited: ACTIVATION_SHOPPING_CASH,
+          shoppingCashBalanceAfter: shoppingAfter,
+          mgCoinCredited: ACTIVATION_MG_COINS,
+          mgCoinBalanceAfter: mgCoinAfter
+        },
+        referralDistribution: referralDist?.distributed || []
+      };
+    } catch (err) {
+      try {
+        db.run('ROLLBACK');
+      } catch (_) {}
+      throw err;
     }
-
-    // 5. Evaluate slot openings for Level 1
-    mgSeniorityQueueService.evaluateSlotOpeningsForLevel(1);
-
-    persistDatabase();
-
-    return {
-      success: true,
-      applicationCode: app.application_code,
-      memberId: app.member_id,
-      seniorityNumber: senResult.seniorityNumber,
-      status: 'ACTIVE'
-    };
   },
 
   // 4. Admin Reject Application
@@ -330,7 +501,8 @@ export const membershipService = {
     const ifsc1 = config.ifsc_code_1 || config.ifsc_code || '';
     const branch1 = config.branch_1 || config.branch || '';
     const upi1 = config.upi_id_1 || config.upi_id || '';
-    const qr1 = config.qr_code_url_1 || config.qr_code_url || '';
+    const rawQr1 = config.qr_code_url_1 !== undefined ? config.qr_code_url_1 : (config.qr_code_url || '');
+    const qr1 = saveBase64ImageToDisk(rawQr1, 'qr', 'QR_ACC1');
 
     const bName2 = config.bank_name_2 || '';
     const hName2 = config.account_holder_name_2 || '';
@@ -338,7 +510,8 @@ export const membershipService = {
     const ifsc2 = config.ifsc_code_2 || '';
     const branch2 = config.branch_2 || '';
     const upi2 = config.upi_id_2 || '';
-    const qr2 = config.qr_code_url_2 || '';
+    const rawQr2 = config.qr_code_url_2 || '';
+    const qr2 = saveBase64ImageToDisk(rawQr2, 'qr', 'QR_ACC2');
 
     // Validate that the selected primary account has all required bank fields
     if (primaryAcc === '1') {

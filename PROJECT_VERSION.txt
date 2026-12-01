@@ -1,19 +1,12 @@
-Project Name: MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING
-Project Version: 1.0.1 (Final Corrections & Verification)
-Project Type: Standalone Clean Architecture Application
-Member ID Prefix: MG (Secure Random Non-Sequential Unique ID e.g. MG09865)
-Coin Name: MG Coin
-B5 Integration: None (Strict Zero B5 Coupling)
-Updated At: 2026-11-30
-Build Status: Verified Final Build
-Two Bank Accounts: Implemented (Primary Account Selection)
-Admin Member Search: Implemented for MG Coin & Wallet Adjustments
-Admin 7th Menu: Fully Functional 7-Report Referral Tracking Suite
-Referral Link & ₹1,100 Payment: Fixed & Verified End-to-End
-Member 3-Wallet Transaction Histories: Distinct Ledgers for Shopping Cash, MG Coin & Withdrawal Cash
-Dual Withdrawal Console: Referral Income (Min ₹500) & Level Incentive (5 Slots + Level Referrals)
-User Detail Hiding: Seniority Numbers & Internal Slot Progression Hidden from Member View
-Option B Enhancement: Next Level Opportunity Breakdown Implemented
-Database: Independent SQLite (Zero external production mutation)
-Frontend: React 18 + Vite + Tailwind CSS + Lucide Icons
-Backend: Node.js Express + sql.js Engine
+PROJECT: MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING SYSTEM
+VERSION: 1.0.2 (6 New Corrections Verified in Staging)
+DATE: 2026-12-01
+CORRECTIONS INCLUDED:
+1. QR Payment Display & Downloadable UPI QR Code (Scan & Pay)
+2. Direct Payment Screenshot / Image Upload (Replaces Image URL Input)
+3. Admin Approval Verification Modal with Member Details, Screenshot & Yes/No Confirmation
+4. Updated 4-Tier Referral Income (L1: ₹20, L2: ₹30, L3: ₹50, L4: ₹100)
+5. Atomic & Idempotent Membership Activation Dual Wallet Credit (₹1,000 Shopping Cash + 1,000 MG Coins, Zero Duplicate Credit)
+6. Strict Incremental Level Slot Counting with Automatic Dynamic Admin Level Rule Support
+ZERO B5 REFERENCES VERIFIED: YES (0 occurrences)
+PRODUCTION MUTATION: NONE (Staging Only)

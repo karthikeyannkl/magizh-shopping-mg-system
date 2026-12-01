@@ -233,17 +233,17 @@ async function runAllTests() {
   );
 
   // -------------------------------------------------------------------------
-  // TEST 12: REFERRAL ATTRIBUTION PERSISTENCE & 4-TIER REWARD
+  // TEST 12: REFERRAL ATTRIBUTION PERSISTENCE & L1 COMMISSION (₹20)
   // -------------------------------------------------------------------------
   const sponsorLedgerRes = db.exec('SELECT incentive_amount FROM four_tier_referral_ledger WHERE UPPER(new_member_id) = ? AND UPPER(beneficiary_member_id) = ?', [newMember.member_id, sponsorId]);
   const t1Commission = sponsorLedgerRes[0]?.values[0]?.[0];
 
   assert(
-    t1Commission === 100,
-    '12. Referral Attribution சரியாகப் பதிவாகிறதா? (Referral Attribution & Tier 1 Credit)',
-    'Direct sponsor credited with Tier 1 referral bonus of ₹100',
+    t1Commission === 20,
+    '12. Referral Attribution சரியாகப் பதிவாகிறதா? (Referral Attribution & L1 ₹20 Credit)',
+    'Direct sponsor credited with L1 referral bonus of ₹20',
     `Commission Credited: ₹${t1Commission} to Sponsor ${sponsorId}`,
-    `Attribution safely linked in four_tier_referral_ledger.`
+    `Attribution safely linked in four_tier_referral_ledger with updated L1=₹20 rate.`
   );
 
   // -------------------------------------------------------------------------
@@ -535,8 +535,278 @@ async function runAllTests() {
     `100% clean standalone Magizh MG system architecture.`
   );
 
+  // =========================================================================
+  // NEW 6 CORRECTIONS COMPREHENSIVE VERIFICATION TESTS (TESTS 24 - 29)
+  // =========================================================================
+
+  // -------------------------------------------------------------------------
+  // TEST 24 (CORRECTION 1): QR PAYMENT DISPLAY & DOWNLOAD SUPPORT
+  // -------------------------------------------------------------------------
+  const memActivationSource = fs.readFileSync(path.join(process.cwd(), 'src/components/user/MembershipActivation.tsx'), 'utf8');
+  const hasQrGenerator = memActivationSource.includes('QRCode.toDataURL') && memActivationSource.includes('upi://pay?');
+  const hasDownloadQrButton = memActivationSource.includes('Download QR Code') && memActivationSource.includes('handleDownloadQr');
+
+  assert(
+    hasQrGenerator && hasDownloadQrButton,
+    '24. Correction 1: QR Payment Display & Downloadable QR Code (Scan & Pay)',
+    'Member payment screen generates/displays scannable UPI QR Code with Download QR button',
+    `UPI QR Generator: ${hasQrGenerator}, Download QR Button: ${hasDownloadQrButton}`,
+    `Members can download the QR image and scan it via GPay/PhonePe/Paytm.`
+  );
+
+  // -------------------------------------------------------------------------
+  // TEST 25 (CORRECTION 2): DIRECT PAYMENT SCREENSHOT FILE UPLOAD (NO URL INPUT)
+  // -------------------------------------------------------------------------
+  const hasDirectFileUpload = memActivationSource.includes('type="file"') && memActivationSource.includes('handleScreenshotFileChange') && !memActivationSource.includes('type="url"');
+  // Test actual base64 PNG upload to disk via membershipService.submitPaymentProof
+  const samplePngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const uploadTestMember = membershipService.registerMember({
+    name: `Upload Test ${ts}`,
+    email: `upload_${ts}@example.com`,
+    phone: `9711${Date.now().toString().slice(-6)}`,
+    password: 'password123',
+    sponsorId: 'MG00000'
+  });
+  const uploadPayRes = membershipService.submitPaymentProof(uploadTestMember.member_id, {
+    paymentUtr: `UTR-IMG-${ts.toUpperCase()}`,
+    paymentScreenshotData: samplePngBase64,
+    paymentMethod: 'UPI'
+  });
+  const uploadedDiskPath = uploadPayRes.screenshotUrl
+    ? path.join(process.cwd(), 'server', uploadPayRes.screenshotUrl.replace(/^\//, ''))
+    : '';
+  const screenshotSavedOnDisk = uploadedDiskPath && fs.existsSync(uploadedDiskPath);
+
+  assert(
+    hasDirectFileUpload && uploadPayRes.success && uploadPayRes.screenshotUrl.startsWith('/uploads/screenshots/') && screenshotSavedOnDisk,
+    '25. Correction 2: Direct Payment Screenshot / Image Upload (Replaces URL Input)',
+    'Frontend uses direct file upload; backend decodes image and persists file under /uploads/screenshots/',
+    `File Upload UI: ${hasDirectFileUpload}, Saved Path: ${uploadPayRes.screenshotUrl}, Disk Exists: ${screenshotSavedOnDisk}`,
+    `Screenshot image stored directly on server disk and served at ${uploadPayRes.screenshotUrl}.`
+  );
+
+  // -------------------------------------------------------------------------
+  // TEST 26 (CORRECTION 3): ADMIN APPROVAL YES / NO CONFIRMATION MODAL
+  // -------------------------------------------------------------------------
+  const adminPanelSource = fs.readFileSync(path.join(process.cwd(), 'src/components/admin/AdminPanel.tsx'), 'utf8');
+  const opensModalOnApproveClick = adminPanelSource.includes('onClick={() => setApprovalModalApp(app)}') && adminPanelSource.includes('Verify Payment & Confirm Membership Approval');
+  const hasYesNoConfirmation = adminPanelSource.includes('Yes, Approve Membership') && adminPanelSource.includes('No, Cancel') && adminPanelSource.includes('Uploaded Payment Screenshot');
+
+  assert(
+    opensModalOnApproveClick && hasYesNoConfirmation,
+    '26. Correction 3: Admin Approval Review Modal with Member Details, Screenshot & Yes/No Confirmation',
+    'Clicking Approve opens confirmation modal displaying member details, screenshot, and Yes/No buttons',
+    `Opens Modal First: ${opensModalOnApproveClick}, Yes/No & Screenshot Preview: ${hasYesNoConfirmation}`,
+    `Immediate accidental approval is prevented; explicit Yes confirmation is mandatory.`
+  );
+
+  // -------------------------------------------------------------------------
+  // TEST 27 (CORRECTION 4): 4-TIER REFERRAL INCOME (L1=₹20, L2=₹30, L3=₹50, L4=₹100)
+  // -------------------------------------------------------------------------
+  // Build a fresh 4-level ACTIVE sponsor chain: S4 -> S3 -> S2 -> S1 -> ChainMember
+  const createActiveMember = (label, sponsorCode) => {
+    const uniq = `${ts}_${label}_${Math.random().toString(36).slice(2, 5)}`;
+    const m = membershipService.registerMember({
+      name: `Chain ${label} ${uniq}`,
+      email: `chain_${uniq}@example.com`,
+      phone: `96${Math.floor(10000000 + Math.random() * 89999999)}`,
+      password: 'password123',
+      sponsorId: sponsorCode
+    });
+    const p = membershipService.submitPaymentProof(m.member_id, {
+      paymentUtr: `UTR-CH-${uniq.toUpperCase()}`,
+      paymentScreenshotData: samplePngBase64,
+      paymentMethod: 'UPI'
+    });
+    const aid = db.exec('SELECT id FROM membership_applications WHERE application_code = ?', [p.applicationCode])[0].values[0][0];
+    membershipService.approveApplication(aid, 'Admin', `Activate ${label}`);
+    return m.member_id;
+  };
+
+  const s4Id = createActiveMember('S4', 'MG00000');
+  const s3Id = createActiveMember('S3', s4Id);
+  const s2Id = createActiveMember('S2', s3Id);
+  const s1Id = createActiveMember('S1', s2Id);
+
+  const s1Before = mgWalletService.getWallets(s1Id).withdrawalCashBalance;
+  const s2Before = mgWalletService.getWallets(s2Id).withdrawalCashBalance;
+  const s3Before = mgWalletService.getWallets(s3Id).withdrawalCashBalance;
+  const s4Before = mgWalletService.getWallets(s4Id).withdrawalCashBalance;
+
+  const chainLeafId = createActiveMember('LEAF', s1Id);
+
+  const s1Delta = mgWalletService.getWallets(s1Id).withdrawalCashBalance - s1Before;
+  const s2Delta = mgWalletService.getWallets(s2Id).withdrawalCashBalance - s2Before;
+  const s3Delta = mgWalletService.getWallets(s3Id).withdrawalCashBalance - s3Before;
+  const s4Delta = mgWalletService.getWallets(s4Id).withdrawalCashBalance - s4Before;
+
+  const chainLedgerRows = db.exec(
+    'SELECT referral_tier, beneficiary_member_id, incentive_amount FROM four_tier_referral_ledger WHERE UPPER(new_member_id) = ? ORDER BY referral_tier ASC',
+    [chainLeafId]
+  )[0]?.values || [];
+
+  assert(
+    s1Delta === 20 && s2Delta === 30 && s3Delta === 50 && s4Delta === 100 && chainLedgerRows.length === 4,
+    '27. Correction 4: 4-Tier Referral Income (L1=₹20, L2=₹30, L3=₹50, L4=₹100)',
+    'L1=₹20, L2=₹30, L3=₹50, L4=₹100 credited accurately to eligible ACTIVE sponsors',
+    `L1(${s1Id}): +₹${s1Delta}, L2(${s2Id}): +₹${s2Delta}, L3(${s3Id}): +₹${s3Delta}, L4(${s4Id}): +₹${s4Delta}`,
+    `All 4 tiers verified in four_tier_referral_ledger (${chainLedgerRows.length} entries) and Withdrawal Cash wallets.`
+  );
+
+  // -------------------------------------------------------------------------
+  // TEST 28 (CORRECTION 5): MEMBERSHIP ACTIVATION DUAL WALLET CREDIT (₹1,000 + 1,000 COINS) + IDEMPOTENCY
+  // -------------------------------------------------------------------------
+  const dualAppId = db.exec('SELECT id FROM membership_applications WHERE application_code = ?', [uploadPayRes.applicationCode])[0].values[0][0];
+  const dualApprove1 = membershipService.approveApplication(dualAppId, 'Admin', 'Yes Confirmation Approval');
+
+  const dualWalletsAfter1 = mgWalletService.getWallets(uploadTestMember.member_id);
+  const dualTxsAfter1 = mgWalletService.getTransactions(uploadTestMember.member_id);
+  const dualShoppingTx = dualTxsAfter1.filter(t => t.wallet_type === 'SHOPPING_CASH' && t.category === 'MEMBERSHIP_ACTIVATION_BONUS');
+  const dualCoinTx = dualTxsAfter1.filter(t => t.wallet_type === 'MG_COIN' && t.category === 'MEMBERSHIP_ACTIVATION_BONUS');
+
+  // Attempt 2: Retry / Re-approve SAME application to prove Zero Duplicate Credit
+  const dualApprove2 = membershipService.approveApplication(dualAppId, 'Admin', 'Retry / Duplicate Approval Attempt');
+  const dualWalletsAfter2 = mgWalletService.getWallets(uploadTestMember.member_id);
+  const dualTxsAfter2 = mgWalletService.getTransactions(uploadTestMember.member_id);
+
+  // Also test DB-level UNIQUE index protection against raw duplicate insert
+  let dbUniqueBlocked = false;
+  try {
+    db.run(`
+      INSERT INTO unified_wallet_transactions (
+        member_id, wallet_type, type, category, amount, balance_after, reference_id, description, created_at
+      ) VALUES (?, 'SHOPPING_CASH', 'CREDIT', 'MEMBERSHIP_ACTIVATION_BONUS', 1000, 2000, 'DUP-TEST', 'Duplicate attempt', datetime('now'))
+    `, [uploadTestMember.member_id]);
+  } catch (_) {
+    dbUniqueBlocked = true;
+  }
+
+  assert(
+    dualApprove1.status === 'ACTIVE' &&
+    dualWalletsAfter1.shoppingCashBalance === 1000 &&
+    dualWalletsAfter1.mgCoinBalance === 1000 &&
+    dualShoppingTx.length === 1 &&
+    dualCoinTx.length === 1 &&
+    dualApprove2.duplicatePrevented === true &&
+    dualWalletsAfter2.shoppingCashBalance === 1000 &&
+    dualWalletsAfter2.mgCoinBalance === 1000 &&
+    dualTxsAfter2.filter(t => t.category === 'MEMBERSHIP_ACTIVATION_BONUS').length === 2 &&
+    dbUniqueBlocked === true,
+    '28. Correction 5: Atomic Dual Wallet Credit (₹1,000 Shopping Cash + 1,000 MG Coins) & Duplicate Protection',
+    'Both wallets credited simultaneously once (₹1,000 + 1,000 Coins) with 2 separate ledger entries; retry/duplicate blocked',
+    `Shopping: ₹${dualWalletsAfter2.shoppingCashBalance}, MG Coin: ${dualWalletsAfter2.mgCoinBalance}, Ledger Entries: ${dualTxsAfter2.filter(t => t.category === 'MEMBERSHIP_ACTIVATION_BONUS').length}, Retry Blocked: ${dualApprove2.duplicatePrevented}, DB Index Blocked: ${dbUniqueBlocked}`,
+    `Atomic transaction & DB-level partial unique index guarantee all-or-nothing single credit.`
+  );
+
+  // -------------------------------------------------------------------------
+  // TEST 29 (CORRECTION 6): STRICT INCREMENTAL LEVEL SLOT COUNTING & DYNAMIC RULE UPDATE
+  // -------------------------------------------------------------------------
+  // Create/use an isolated test level (Level 99) so pre-existing queue records never interfere
+  const testLvlNum = 99;
+  db.run('DELETE FROM seniority_slot_ledger WHERE level_number = ?', [testLvlNum]);
+  db.run('DELETE FROM member_seniority_queue WHERE level_number = ?', [testLvlNum]);
+  db.run('DELETE FROM membership_levels WHERE level_number = ?', [testLvlNum]);
+
+  mgSeniorityQueueService.addLevel({
+    level_number: testLvlNum,
+    name: 'Staging Incremental Test Level',
+    upgrade_amount: 1100,
+    required_qualifying_count: 2, // Admin configures Slot Count = 2
+    max_slots_per_member: 5,
+    incentive_amount_per_slot: 1000,
+    referral_qualification_required: 3
+  }, 'Admin');
+
+  const getHeadState = () => {
+    const r = db.exec(
+      "SELECT member_id, active_slots_earned, current_slot_progress, queue_status FROM member_seniority_queue WHERE level_number = ? AND is_active_head = 1 LIMIT 1",
+      [testLvlNum]
+    );
+    return r[0]?.values[0] || [];
+  };
+  const getMemberSlotCount = (memId) => {
+    const r = db.exec('SELECT COUNT(*) FROM seniority_slot_ledger WHERE level_number = ? AND member_id = ?', [testLvlNum, memId]);
+    return r[0]?.values[0]?.[0] || 0;
+  };
+
+  const incMembers = [];
+  for (let i = 1; i <= 14; i++) {
+    incMembers.push(`MG_INC_${i}_${ts}`.toUpperCase());
+  }
+
+  // Step 1: Member 1 enters -> becomes Active Head (0 slots, 0/2 progress)
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[0], `u_inc_1_${ts}`);
+  const st1 = getMemberSlotCount(incMembers[0]);
+
+  // Step 2: Member 2 enters (1st activation after Head) -> STILL 0 slots, progress = 1/2
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[1], `u_inc_2_${ts}`);
+  const st2 = getMemberSlotCount(incMembers[0]);
+  const progAfter2 = getHeadState()[2];
+
+  // Step 3: Member 3 enters (2nd activation after Head) -> Slot 1 OPENS! slots = 1, progress resets to 0
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[2], `u_inc_3_${ts}`);
+  const st3 = getMemberSlotCount(incMembers[0]);
+  const progAfter3 = getHeadState()[2];
+
+  // Step 4: Member 4 enters (1/2 toward Slot 2) -> STILL 1 slot
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[3], `u_inc_4_${ts}`);
+  const st4 = getMemberSlotCount(incMembers[0]);
+
+  // Step 5: Member 5 enters (2/2 toward Slot 2) -> Slot 2 OPENS! slots = 2
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[4], `u_inc_5_${ts}`);
+  const st5 = getMemberSlotCount(incMembers[0]);
+
+  // Step 6: Admin dynamically changes Slot Count from 2 -> 3 in Level Rules!
+  mgSeniorityQueueService.updateLevel(testLvlNum, { required_qualifying_count: 3 }, 'Admin', 'Test dynamic count=3');
+
+  // Next 2 activations (Members 6 & 7) -> progress 1/3, 2/3 -> STILL 2 slots!
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[5], `u_inc_6_${ts}`);
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[6], `u_inc_7_${ts}`);
+  const stAfterDyn2 = getMemberSlotCount(incMembers[0]);
+
+  // 3rd activation under rule=3 (Member 8) -> Slot 3 OPENS! slots = 3!
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[7], `u_inc_8_${ts}`);
+  const stAfterDyn3 = getMemberSlotCount(incMembers[0]);
+
+  // Switch back to count=2 and complete Slots 4 & 5 (4 more activations: Members 9,10,11,12)
+  mgSeniorityQueueService.updateLevel(testLvlNum, { required_qualifying_count: 2 }, 'Admin', 'Restore count=2');
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[8], `u_inc_9_${ts}`);
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[9], `u_inc_10_${ts}`); // Slot 4
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[10], `u_inc_11_${ts}`);
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[11], `u_inc_12_${ts}`); // Slot 5 -> Head advances to Member 2!
+
+  const stFinalHead1 = getMemberSlotCount(incMembers[0]);
+  const newHeadAfterComplete = getHeadState()[0];
+
+  // Now activate Member 13 (1 single activation for new Head #2) -> MUST NOT complete all 5 slots! Must have 0 slots, progress = 1/2!
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[12], `u_inc_13_${ts}`);
+  const newHeadSlotsAfter1 = getMemberSlotCount(incMembers[1]);
+  const newHeadProgAfter1 = getHeadState()[2];
+
+  // Activate Member 14 (2nd activation for new Head #2) -> Slot 1 opens for Head #2!
+  mgSeniorityQueueService.assignSequentialSeniority(testLvlNum, incMembers[13], `u_inc_14_${ts}`);
+  const newHeadSlotsAfter2 = getMemberSlotCount(incMembers[1]);
+
+  // Cleanup temporary test level 99 so Admin Levels table stays clean
+  db.run('DELETE FROM seniority_slot_ledger WHERE level_number = ?', [testLvlNum]);
+  db.run('DELETE FROM member_seniority_queue WHERE level_number = ?', [testLvlNum]);
+  db.run('DELETE FROM membership_levels WHERE level_number = ?', [testLvlNum]);
+  persistDatabase();
+
+  assert(
+    st1 === 0 && st2 === 0 && progAfter2 === 1 && st3 === 1 && progAfter3 === 0 &&
+    st4 === 1 && st5 === 2 &&
+    stAfterDyn2 === 2 && stAfterDyn3 === 3 &&
+    stFinalHead1 === 5 && newHeadAfterComplete === incMembers[1] &&
+    newHeadSlotsAfter1 === 0 && newHeadProgAfter1 === 1 && newHeadSlotsAfter2 === 1,
+    '29. Correction 6: Strict Incremental Level Slot Counting & Dynamic Admin Rule Support',
+    'Slot opens strictly after configured count (2 -> 1st=0, 2nd=Slot1, 4th=Slot2; dynamic 3 -> 3rd=Slot3); next head starts at 0/2 (never completes all 5 in 1 activation)',
+    `Count=2: [0,0,1,1,2] -> Dynamic=3: [2->3] -> Head#1 Complete(5) -> NewHead#2: after 1 act=${newHeadSlotsAfter1} slots (prog=${newHeadProgAfter1}/2), after 2 acts=${newHeadSlotsAfter2} slot`,
+    `Incremental engine prevents single-activation full slot completion and adapts automatically to Admin Level Rules.`
+  );
+
   console.log('========================================================================');
-  console.log(`FINAL STAGING TEST RESULTS: ${passed} / ${total} TESTS PASSED (100%)`);
+  console.log(`FINAL STAGING TEST RESULTS: ${passed} / ${total} TESTS PASSED (${Math.round((passed / total) * 100)}%)`);
   console.log('========================================================================\n');
 
   return { passed, total, results };
