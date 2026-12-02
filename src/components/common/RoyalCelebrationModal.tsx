@@ -116,7 +116,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
           {data.type === 'coin_credit' && (
             <div className="relative mx-auto mb-4 w-20 h-20 rounded-full bg-gradient-to-tr from-amber-400 via-yellow-300 to-amber-600 p-1 shadow-xl">
               <div className="w-full h-full rounded-full bg-gradient-to-br from-amber-600 to-darkbrown-900 flex items-center justify-center border-2 border-yellow-200 shadow-inner">
-                <span className="font-black text-2xl tracking-tighter text-yellow-100">B5</span>
+                <span className="font-black text-2xl tracking-tighter text-yellow-100">MG</span>
               </div>
             </div>
           )}

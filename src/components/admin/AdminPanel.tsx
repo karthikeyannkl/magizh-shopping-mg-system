@@ -104,7 +104,15 @@ export const AdminPanel: React.FC = () => {
   const [activeSidebarTab, setActiveSidebarTab] = useState<AdminTab>(() => {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('tab');
-      if (param && ['dashboard', 'orders', 'membership', 'leveltracking', 'products', 'categories', 'gallery', 'customers', 'coins', 'payments', 'partners', 'partnerPayments', 'inventory', 'reports', 'settings', 'database'].includes(param)) {
+      const allowedTabs = [
+        'dashboard', 'orders', 'membership', 'leveltracking',
+        'mg_dashboard', 'mg_approvals', 'mg_members', 'mg_referrals',
+        'mg_levels', 'mg_seniority', 'mg_incentives', 'mg_wallets',
+        'mg_withdrawals', 'mg_bank_details', 'mg_reports_settings',
+        'products', 'categories', 'gallery', 'banners', 'customers',
+        'coins', 'payments', 'partners', 'inventory', 'reports', 'settings', 'database'
+      ];
+      if (param && allowedTabs.includes(param)) {
         return param as AdminTab;
       }
     }
@@ -237,7 +245,7 @@ export const AdminPanel: React.FC = () => {
     tests: [],
   });
 
-  // Automatic Cloud Database Backup & B5 Cloud Status State
+  // Automatic Cloud Database Backup & MG Cloud Status State
   const [backupStatus, setBackupStatus] = useState<any | null>(null);
   const [backupsList, setBackupsList] = useState<any[]>([]);
   const [isLoadingBackups, setIsLoadingBackups] = useState(false);
@@ -1665,7 +1673,7 @@ export const AdminPanel: React.FC = () => {
       id: 15,
       title: testsToRun[14].title,
       status: afterAcc.availableBalance === 100 ? 'passed' : 'failed',
-      details: `Customer balance atomically deducted (300 -> 100) and recorded in B5 ledger with audit trail.`,
+      details: `Customer balance atomically deducted (300 -> 100) and recorded in MG Coin ledger with audit trail.`,
     });
 
     // Test 16: Unauthorized role route protection
@@ -2927,7 +2935,7 @@ export const AdminPanel: React.FC = () => {
                 All Platform Orders & Fulfillment Pipeline
               </h2>
               <p className="text-xs text-gray-500">
-                Update status to trigger shipping timeline, customer notifications, and B5 reward credits
+                Update status to trigger shipping timeline, customer notifications, and MG reward credits
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -3476,10 +3484,13 @@ export const AdminPanel: React.FC = () => {
         </div>
       )}
 
-      {/* 1.5. INTEGRATED MG MEMBERSHIP MANAGEMENT CONSOLE (PROJECT B UNIFIED) */}
-      {(activeSidebarTab === 'membership' || activeSidebarTab === 'leveltracking') && (
+      {/* 1.5. INTEGRATED MG MEMBERSHIP MANAGEMENT CONSOLE (PROJECT B UNIFIED – 11 SIDEBAR SUBMENUS) */}
+      {(activeSidebarTab.startsWith('mg_') || activeSidebarTab === 'membership' || activeSidebarTab === 'leveltracking') && (
         <div className="animate-in fade-in duration-150">
-          <MgAdminConsole />
+          <MgAdminConsole
+            activeSection={activeSidebarTab}
+            onSelectSection={handleSelectSidebarTab}
+          />
         </div>
       )}
 
@@ -3500,7 +3511,7 @@ export const AdminPanel: React.FC = () => {
                 )}
               </div>
               <p className="text-xs text-gray-500">
-                Manage products, up to 3 images, weight variants, SKU, barcode, B5 reward %, and safe archival.
+                Manage products, up to 3 images, weight variants, SKU, barcode, MG reward %, and safe archival.
               </p>
             </div>
 
@@ -3660,7 +3671,7 @@ export const AdminPanel: React.FC = () => {
                       </div>
                       <div className="flex justify-between text-[10px] text-gray-500 font-mono">
                         <span>SKU: {p.sku || 'N/A'}</span>
-                        <span>B5: {p.b5RewardPercentage || 5}%</span>
+                        <span>MG: {p.b5RewardPercentage || 5}%</span>
                       </div>
                     </div>
                   </div>
@@ -4119,7 +4130,7 @@ export const AdminPanel: React.FC = () => {
 
                         {req.b5Id && (
                           <p className="text-[11px] text-gray-600 font-mono">
-                            <strong className="text-darkbrown-800">Customer B5 ID Reference:</strong> {req.b5Id}{' '}
+                            <strong className="text-darkbrown-800">MG Member ID Reference:</strong> {req.b5Id}{' '}
                             <span className="text-gray-400">(Manual verification only)</span>
                           </p>
                         )}
@@ -4353,7 +4364,7 @@ export const AdminPanel: React.FC = () => {
                 Partner Shops Onboarding & Sales Oversight
               </h2>
               <p className="text-xs text-gray-500">
-                Contracted commissions, B5 multipliers, and authorized retail stores
+                Contracted commissions, MG reward multipliers, and authorized retail stores
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -5375,10 +5386,10 @@ export const AdminPanel: React.FC = () => {
               </p>
             </div>
 
-            {/* Card 4: B5 Cloud API Gateway */}
+            {/* Card 4: MG Cloud Sync Gateway */}
             <div className="bg-cream-50/70 rounded-2xl border border-cream-300 p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">B5 Cloud Gateway</span>
+                <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">MG Cloud Gateway</span>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                   b5CloudStatus?.configured
                     ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
@@ -5652,7 +5663,7 @@ export const AdminPanel: React.FC = () => {
                     : 'Add New Product'}
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Configure name, description, up to 3 images, weight variants, SKU, barcode, and B5 reward %
+                  Configure name, description, up to 3 images, weight variants, SKU, barcode, and MG reward %
                 </p>
               </div>
               <button
@@ -5970,7 +5981,7 @@ export const AdminPanel: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-cream-200 pt-3">
                 <div>
                   <label className="block text-gray-700 font-bold mb-1">
-                    B5 Reward Earning %
+                    MG Reward Earning %
                   </label>
                   <input
                     type="number"

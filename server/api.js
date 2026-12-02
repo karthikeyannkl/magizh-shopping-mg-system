@@ -17,6 +17,58 @@ import { lookupPinCode } from './pincodeData.js';
 import { backupService } from './backupService.js';
 import { membershipService } from './membershipService.js';
 import { seniorityQueueService } from './services/seniorityQueueService.js';
+import { mgCommissionService } from './mg/services/mgCommissionService.js';
+import { membershipService as mgMembershipService } from './mg/services/membershipService.js';
+import { referralService as mgReferralService } from './mg/services/referralService.js';
+import { mgWalletService } from './mg/services/mgWalletService.js';
+
+function enrichWithCanonicalMgIdentity(userObj, req) {
+  if (!userObj) return userObj;
+  const origin = req ? `${req.protocol}://${req.get('host')}` : '';
+  const mgMember = mgMembershipService.getMemberByShoppingUser(
+    userObj.id,
+    userObj.email || null,
+    userObj.mobile || null
+  );
+  if (!mgMember) {
+    return {
+      ...userObj,
+      isMgMember: false,
+      mgMemberId: null,
+      membershipStatus: 'NON_MEMBER',
+      mgWallets: null
+    };
+  }
+  const wallets = mgWalletService.getWallets(mgMember.member_id);
+  const transactions = mgWalletService.getTransactions(mgMember.member_id, 50);
+  return {
+    ...userObj,
+    isMgMember: true,
+    mgMemberId: mgMember.member_id,
+    memberId: mgMember.member_id,
+    customerCode: mgMember.member_id, // Canonical Common Member ID (MG + 5 digits)
+    referralCode: mgMember.member_id,
+    referralLink: origin ? `${origin}/join/${mgMember.member_id}` : `/join/${mgMember.member_id}`,
+    sponsorId: mgMember.sponsor_id || null,
+    sponsorName: mgMember.sponsor_name || null,
+    membershipStatus: mgMember.membership_status,
+    mgLevel: mgMember.mg_level || 1,
+    mgAddress: {
+      line1: mgMember.address_line1 || '',
+      line2: mgMember.address_line2 || '',
+      city: mgMember.city || '',
+      state: mgMember.state || '',
+      pincode: mgMember.pincode || ''
+    },
+    mgWallets: {
+      shoppingCashBalance: Number(wallets?.shoppingCashBalance || 0),
+      mgCoinBalance: Number(wallets?.mgCoinBalance || 0),
+      withdrawalCashBalance: Number(wallets?.withdrawalCashBalance || 0),
+      lifetimeEarnings: Number(wallets?.lifetimeEarnings || 0)
+    },
+    mgTransactions: transactions
+  };
+}
 
 export const apiRouter = express.Router();
 
@@ -208,15 +260,27 @@ apiRouter.post('/auth/register', (req, res) => {
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
 
-    // Sponsor Validation & Immutable Binding
+    // Sponsor Validation & Immutable Binding (Supports canonical MGxxxxx sponsors + legacy users)
     let sponsor = null;
     let finalReferredBy = null;
     let sponsorId = null;
 
-    if (sponsorInput) {
-      sponsor = membershipService._resolveSponsorUser(sponsorInput);
+    if (sponsorInput && String(sponsorInput).trim()) {
+      const cleanSponsor = String(sponsorInput).trim().toUpperCase();
+      const mgSponsorCheck = mgReferralService.validateSponsor(cleanSponsor);
+      if (mgSponsorCheck && mgSponsorCheck.valid && mgSponsorCheck.sponsor) {
+        sponsor = {
+          id: mgSponsorCheck.sponsor.shopping_user_id || mgSponsorCheck.sponsor.id,
+          name: mgSponsorCheck.sponsor.name,
+          memberId: mgSponsorCheck.sponsor.member_id,
+          mobile: mgSponsorCheck.sponsor.phone || '',
+          email: mgSponsorCheck.sponsor.email || ''
+        };
+      } else {
+        sponsor = membershipService._resolveSponsorUser(cleanSponsor);
+      }
       if (!sponsor) {
-        return res.status(400).json({ error: 'Invalid Sponsor ID or Referral Code. Please check the code and try again.' });
+        return res.status(400).json({ error: `Invalid Sponsor MG Member ID "${cleanSponsor}". Please check the referral code and try again.` });
       }
       // Strict Self-Referral Prevention
       if (sponsor.mobile === mobile.trim() || (sponsor.email && sponsor.email.toLowerCase() === email.trim().toLowerCase())) {
@@ -226,12 +290,9 @@ apiRouter.post('/auth/register', (req, res) => {
       finalReferredBy = sponsor.memberId || sponsor.customerCode || sponsor.id;
     }
 
-    // Generate unique 5-digit sequence for MC, MAG-CUST, B5 IDs
+    // Internal Shopping customer reference (Canonical MGxxxxx Member ID is generated upon MG Membership registration)
     const seq = Math.floor(10000 + Math.random() * 90000);
-    const memberId = `MC${seq}`;
-    const customerCode = `MAG-CUST-${seq}`;
-    const b5MemberId = `B5-${seq}`;
-    const referralCode = memberId;
+    const internalCustRef = `SHOP-${seq}`;
     const passwordHash = hashPassword(password);
 
     const newUser = dbService.createUser({
@@ -241,31 +302,28 @@ apiRouter.post('/auth/register', (req, res) => {
       email: email.trim().toLowerCase(),
       passwordHash,
       role: 'customer',
-      customerCode,
-      memberId,
-      b5MemberId,
-      referralCode,
+      customerCode: internalCustRef,
+      memberId: '',
+      b5MemberId: '',
+      referralCode: '',
       referredBy: finalReferredBy,
       sponsorId,
       addresses: [],
       status: 'active',
     });
 
-    // Ensure initial Three-Wallet state exists immediately
-    membershipService._ensureWalletsExist(newUser.id, memberId);
+    dbService.logAudit('customer', name, 'REGISTER_CUSTOMER', `Customer registered with mobile ${mobile}${sponsor ? `, Sponsor: ${sponsor.name} (${sponsor.memberId})` : ''}`);
 
-    dbService.logAudit('customer', name, 'REGISTER_CUSTOMER', `Customer registered with mobile ${mobile}, Member ID ${memberId}${sponsor ? `, Sponsor: ${sponsor.name} (${sponsor.memberId})` : ''}`);
-
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const enrichedUser = enrichWithCanonicalMgIdentity(newUser, req);
     res.status(201).json({
       success: true,
       user: {
-        ...newUser,
-        memberId,
-        referralCode,
-        referralLink: `https://magizhgroups.in/join/${memberId}`,
+        ...enrichedUser,
+        referredBy: finalReferredBy,
       },
       sponsor: sponsor ? { name: sponsor.name, memberId: sponsor.memberId } : null,
-      message: 'Registration Successful! Welcome to Magizh Groups!',
+      message: 'Registration Successful! Welcome to Magizh Shopping!',
     });
   } catch (err) {
     console.error('[API Register Error]', err);
@@ -298,7 +356,8 @@ apiRouter.post('/auth/login', (req, res) => {
       return res.status(401).json({ error: 'Incorrect password.' });
     }
 
-    return res.json({ success: true, user, message: 'Logged in successfully' });
+    const enrichedUser = enrichWithCanonicalMgIdentity(user, req);
+    return res.json({ success: true, user: enrichedUser, message: 'Logged in successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Login verification failed.' });
   }
@@ -515,10 +574,56 @@ apiRouter.get('/customer/profile/:id', (req, res) => {
       return res.status(404).json({ error: 'Customer profile not found.' });
     }
 
+    const enrichedUser = enrichWithCanonicalMgIdentity(profileData.user || profileData, req);
+    const authoritativeProfile = {
+      ...profileData,
+      user: enrichedUser,
+      isMgMember: enrichedUser.isMgMember,
+      mgMemberId: enrichedUser.mgMemberId,
+      memberId: enrichedUser.mgMemberId || null,
+      customerCode: enrichedUser.mgMemberId || profileData.user?.customerCode || '',
+      referralCode: enrichedUser.referralCode || '',
+      referralLink: enrichedUser.referralLink || '',
+      sponsorId: enrichedUser.sponsorId || null,
+      sponsorName: enrichedUser.sponsorName || null,
+      membershipStatus: enrichedUser.membershipStatus || 'NON_MEMBER',
+      mgWallets: enrichedUser.mgWallets || null,
+      mgTransactions: enrichedUser.mgTransactions || [],
+    };
+
+    // For MG Members, ALWAYS synchronize coinAccount & recentTransactions directly from authoritative mg_unified_wallets!
+    if (enrichedUser.isMgMember && enrichedUser.mgWallets) {
+      const mgCoinTx = (enrichedUser.mgTransactions || []).filter((t) => t.wallet_type === 'MG_COIN');
+      const totalEarned = mgCoinTx.filter((t) => t.type === 'CREDIT').reduce((s, t) => s + Number(t.amount || 0), 0);
+      const totalRedeemed = mgCoinTx.filter((t) => t.type === 'DEBIT').reduce((s, t) => s + Number(t.amount || 0), 0);
+
+      authoritativeProfile.coinAccount = {
+        customerId: enrichedUser.id,
+        availableBalance: enrichedUser.mgWallets.mgCoinBalance,
+        pendingBalance: 0,
+        totalEarned,
+        totalRedeemed,
+        reversedBalance: 0,
+        lastUpdated: new Date().toISOString()
+      };
+      authoritativeProfile.recentTransactions = mgCoinTx.map((t) => ({
+        id: `MG-TX-${t.tx_id}`,
+        customerId: enrichedUser.id,
+        orderId: t.reference_id || '',
+        orderNumber: t.reference_id || '',
+        type: t.type === 'CREDIT' ? 'reward_credit' : 'redemption',
+        amount: Number(t.amount || 0),
+        reason: t.description || t.category,
+        balanceAfter: Number(t.balance_after || 0),
+        status: 'completed',
+        timestamp: t.created_at
+      }));
+    }
+
     res.json({
       success: true,
-      ...profileData,
-      profile: profileData,
+      ...authoritativeProfile,
+      profile: authoritativeProfile,
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to retrieve customer profile.' });
@@ -566,12 +671,29 @@ apiRouter.put('/user/address', (req, res) => {
 
 apiRouter.get('/referral/validate/:code', (req, res) => {
   try {
-    const code = req.params.code;
+    const code = (req.params.code || '').trim().toUpperCase();
+    // 1. Authoritative MG Membership Sponsor Lookup (MG + 5 digits)
+    const mgSponsorCheck = mgReferralService.validateSponsor(code);
+    if (mgSponsorCheck && mgSponsorCheck.valid && mgSponsorCheck.sponsor) {
+      return res.json({
+        valid: true,
+        name: mgSponsorCheck.sponsor.name,
+        memberId: mgSponsorCheck.sponsor.member_id,
+        sponsor: {
+          id: mgSponsorCheck.sponsor.shopping_user_id || mgSponsorCheck.sponsor.id,
+          name: mgSponsorCheck.sponsor.name,
+          memberId: mgSponsorCheck.sponsor.member_id,
+          mobile: mgSponsorCheck.sponsor.phone || '',
+        },
+      });
+    }
+
+    // 2. Fallback to legacy users table
     const sponsor = membershipService._resolveSponsorUser(code);
     if (!sponsor) {
       return res.status(404).json({
         valid: false,
-        error: 'Invalid Sponsor ID or Referral Code. Please check the code and try again.',
+        error: 'Invalid Sponsor MG Member ID. Please check the code and try again.',
       });
     }
     res.json({
@@ -615,6 +737,25 @@ const handleCustomerProfileUpdate = (req, res) => {
       profilePhoto,
       addresses,
     });
+
+    // Bidirectional non-destructive profile sync to linked MG Membership profile
+    try {
+      const primaryAddr = Array.isArray(addresses) && addresses.length > 0 ? addresses[0] : null;
+      mgMembershipService.syncProfileAcrossShoppingAndMg(customerId, {
+        name: name || updated?.name,
+        email: email || updated?.email,
+        phone: mobile || updated?.mobile,
+        address: primaryAddr ? {
+          line1: primaryAddr.addressLine1 || primaryAddr.address || '',
+          line2: primaryAddr.addressLine2 || primaryAddr.landmark || '',
+          city: primaryAddr.city || primaryAddr.district || '',
+          state: primaryAddr.state || '',
+          pincode: primaryAddr.pincode || ''
+        } : undefined
+      });
+    } catch (syncErr) {
+      console.warn('[Profile Sync Warning]', syncErr.message);
+    }
 
     const { passwordHash, ...safeUser } = updated;
     res.json({
@@ -1000,44 +1141,101 @@ apiRouter.get('/orders/:id', (req, res) => {
 });
 
 apiRouter.post('/orders', (req, res) => {
+  let mgWalletDebitedOrderId = null;
   try {
-    const orderData = req.body;
+    const orderData = { ...req.body };
     if (!orderData || !orderData.items || orderData.items.length === 0) {
       return res.status(400).json({ error: 'Order must contain at least one item.' });
     }
 
-    // Completely disable Cash on Delivery (COD) - Enforce UPI only
-    if (orderData.paymentMethod === 'Cash on Delivery' || orderData.paymentMethod === 'COD') {
-      return res.status(400).json({ error: 'Cash on Delivery (COD) is disabled. Please complete payment via UPI.' });
+    // Pre-assign stable orderId and orderNumber so atomic wallet debits & retries share exact order_id
+    if (!orderData.id) {
+      orderData.id = `ord-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    }
+    if (!orderData.orderNumber) {
+      orderData.orderNumber = `MGZ-${Date.now().toString().slice(-6)}`;
     }
 
-    const shoppingCashUsed = Number(orderData.shoppingCashUsed || orderData.shopping_cash_used) || 0;
-    const coinsRedeemed = Number(orderData.coinsRedeemed || orderData.coins_redeemed) || 0;
+    // Completely disable Cash on Delivery (COD) - Enforce UPI / Wallet only
+    if (orderData.paymentMethod === 'Cash on Delivery' || orderData.paymentMethod === 'COD') {
+      return res.status(400).json({ error: 'Cash on Delivery (COD) is disabled. Please complete payment via UPI or Wallet.' });
+    }
 
-    // RULE: Mutual Exclusion - Shopping Cash & Reward Coins cannot be combined in the same order
+    const shoppingCashUsed = Math.max(0, Number(orderData.shoppingCashUsed || orderData.shopping_cash_used) || 0);
+    const coinsRedeemed = Math.max(0, Number(orderData.coinsRedeemed || orderData.coins_redeemed) || 0);
+
+    // RULE: Mutual Exclusion - Shopping Cash & MG/Reward Coins cannot be combined in the same order
     if (shoppingCashUsed > 0 && coinsRedeemed > 0) {
       return res.status(400).json({
-        error: 'Shopping Cash and Reward Coins cannot be combined in the same order. Please select one payment wallet.',
+        error: 'Shopping Cash and MG Coins cannot be combined in the same order. Please select one payment wallet.',
       });
     }
 
-    // Calculate merchandise subtotal
+    // Calculate authoritative merchandise subtotal, coupon discount, eligible amount, delivery charge
     const merchandiseSubtotal = Array.isArray(orderData.items)
       ? orderData.items.reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0)
       : (Number(orderData.merchandiseSubtotal) || Number(orderData.totalAmount) || 0);
+    const couponDiscount = Math.max(0, Number(orderData.couponDiscount) || 0);
+    const eligibleMerchandiseAmount = Math.max(0, merchandiseSubtotal - couponDiscount);
+    const deliveryCharge = Math.max(0, Number(orderData.deliveryCharge) || 0);
 
-    // RULE: Reward Coins can cover at most 50% of the merchandise subtotal (1 Coin = ₹1)
+    // RULE: MG / Reward Coins can cover at most 50% of eligible merchandise value (1 Coin = ₹1)
     if (coinsRedeemed > 0) {
-      const maxCoinsAllowed = Math.floor(merchandiseSubtotal * 0.50);
+      const maxCoinsAllowed = Math.floor(eligibleMerchandiseAmount * 0.50);
       if (coinsRedeemed > maxCoinsAllowed) {
         return res.status(400).json({
-          error: `Reward Coins can cover a maximum of 50% of merchandise value (Max allowed: ${maxCoinsAllowed} Coins).`,
+          error: `MG Coins can cover a maximum of 50% of eligible merchandise value (Max allowed: ${maxCoinsAllowed} Coins).`,
         });
       }
     }
 
-    // Validate 12-digit UPI UTR and prevent duplicate UTR usage across orders (when paying remaining via UPI)
-    if (orderData.paymentMethod?.toLowerCase().includes('upi') || (orderData.paymentUtr && shoppingCashUsed < merchandiseSubtotal)) {
+    // RULE: Shopping Cash can ONLY cover eligible product value — NEVER delivery charges!
+    if (shoppingCashUsed > eligibleMerchandiseAmount) {
+      return res.status(400).json({
+        error: `Shopping Cash can only be applied toward eligible product value (₹${eligibleMerchandiseAmount}) and cannot cover delivery charges (₹${deliveryCharge}).`,
+      });
+    }
+
+    // Check if buyer is an authenticated MG Member (authoritative MG Unified Wallets)
+    const mgPreview = orderData.customerId
+      ? mgCommissionService.getCheckoutWalletPreview(orderData.customerId, eligibleMerchandiseAmount, deliveryCharge)
+      : { isMgMember: false };
+
+    if (mgPreview.isMgMember) {
+      if (shoppingCashUsed > mgPreview.maxShoppingCashAllowed) {
+        return res.status(400).json({
+          error: `Insufficient MG Shopping Cash balance or exceeds eligible product amount (Available: ₹${mgPreview.shoppingCashBalance}, Max Allowed on Products: ₹${mgPreview.maxShoppingCashAllowed}, Requested: ₹${shoppingCashUsed}). Delivery charge (₹${deliveryCharge}) is payable separately.`,
+        });
+      }
+      if (coinsRedeemed > mgPreview.maxMgCoinAllowed) {
+        return res.status(400).json({
+          error: `Insufficient MG Coin balance or cap exceeded (Available: ${mgPreview.mgCoinBalance} Coins, Max Allowed: ${mgPreview.maxMgCoinAllowed} Coins, Requested: ${coinsRedeemed}).`,
+        });
+      }
+    }
+
+    // Authoritative server-side Final Payable calculation:
+    // Product payable = max(0, eligibleMerchandiseAmount - shoppingCashUsed - coinsRedeemed)
+    // Delivery charge = separate amount ALWAYS payable by customer (never covered by Shopping Cash!)
+    const productPayableAmount = Math.max(
+      0,
+      Math.round((eligibleMerchandiseAmount - shoppingCashUsed - coinsRedeemed) * 100) / 100
+    );
+    const authoritativeFinalPayable = Math.round((productPayableAmount + deliveryCharge) * 100) / 100;
+
+    orderData.merchandiseSubtotal = merchandiseSubtotal;
+    orderData.couponDiscount = couponDiscount;
+    orderData.eligibleMerchandiseAmount = eligibleMerchandiseAmount;
+    orderData.deliveryCharge = deliveryCharge;
+    orderData.shoppingCashUsed = shoppingCashUsed;
+    orderData.shopping_cash_used = shoppingCashUsed;
+    orderData.coinsRedeemed = coinsRedeemed;
+    orderData.coinDiscountAmount = coinsRedeemed;
+    orderData.finalPayableAmount = authoritativeFinalPayable;
+    orderData.totalAmount = authoritativeFinalPayable;
+
+    // Validate 12-digit UPI UTR and prevent duplicate UTR usage ONLY when remaining payable > ₹0
+    if (authoritativeFinalPayable > 0 && (orderData.paymentMethod?.toLowerCase().includes('upi') || orderData.paymentUtr !== undefined)) {
       const utr = String(orderData.paymentUtr || '').trim();
       if (!utr || !/^[A-Za-z0-9]{12}$/.test(utr)) {
         return res.status(400).json({ error: 'Please enter a valid 12-digit UPI reference number (UTR).' });
@@ -1048,6 +1246,11 @@ apiRouter.post('/orders', (req, res) => {
           error: `This 12-digit UTR (${utr}) has already been submitted for Order #${existingUtrOrder.orderNumber}. Duplicate UTRs are not permitted.`,
         });
       }
+    } else if (authoritativeFinalPayable === 0 && shoppingCashUsed > 0) {
+      // 100% covered by Shopping Cash Wallet
+      orderData.paymentMethod = 'Shopping Cash Wallet';
+      orderData.paymentStatus = 'Paid';
+      orderData.orderStatus = 'Confirmed';
     }
 
     // Backend validation: Reject order if any item is marked Coming Soon
@@ -1069,6 +1272,109 @@ apiRouter.post('/orders', (req, res) => {
             });
           }
         }
+      }
+    }
+
+    // Idempotency guard: if order with same ID already exists, return cleanly without double debiting
+    const existingOrder = dbService.getOrderById(orderData.id);
+    if (existingOrder) {
+      return res.status(200).json({ success: true, duplicatePrevented: true, order: existingOrder });
+    }
+
+    // AUTHORITATIVE WALLET DEBIT:
+    // - MG Members: Atomic & idempotent debit from mg_unified_wallets via mgCommissionService
+    // - Non-Members: Existing Shopping wallet logic preserved cleanly
+    let mgWalletDebitResult = null;
+    if (mgPreview.isMgMember) {
+      if (shoppingCashUsed > 0) {
+        mgWalletDebitResult = mgCommissionService.debitCheckoutWalletAtomic({
+          orderId: orderData.id,
+          orderNumber: orderData.orderNumber,
+          shoppingUserId: orderData.customerId,
+          walletType: 'SHOPPING_CASH',
+          amount: shoppingCashUsed
+        });
+        mgWalletDebitedOrderId = orderData.id;
+      } else if (coinsRedeemed > 0) {
+        mgWalletDebitResult = mgCommissionService.debitCheckoutWalletAtomic({
+          orderId: orderData.id,
+          orderNumber: orderData.orderNumber,
+          shoppingUserId: orderData.customerId,
+          walletType: 'MG_COIN',
+          amount: coinsRedeemed
+        });
+        mgWalletDebitedOrderId = orderData.id;
+      }
+    } else {
+      // Legacy Non-Member Shopping Cash deduction if used
+      if (shoppingCashUsed > 0 && orderData.customerId) {
+        const sc = membershipService.getShoppingCashWallet(orderData.customerId);
+        if (sc.availableBalance < shoppingCashUsed) {
+          return res.status(400).json({
+            error: `Insufficient Shopping Cash balance (Available: ₹${sc.availableBalance}, Required: ₹${shoppingCashUsed}).`,
+          });
+        }
+        const newBal = sc.availableBalance - shoppingCashUsed;
+        const db = getDb();
+        db.run(
+          "UPDATE shopping_cash_wallets SET available_balance = ?, total_spent = total_spent + ?, updated_at = ? WHERE user_id = ?",
+          [newBal, shoppingCashUsed, new Date().toISOString(), orderData.customerId]
+        );
+        membershipService._recordTransaction({
+          userId: orderData.customerId,
+          memberId: orderData.memberId || orderData.customerCode || orderData.customerId,
+          walletType: 'SHOPPING_CASH',
+          type: 'DEBIT',
+          amount: shoppingCashUsed,
+          balanceAfter: newBal,
+          category: 'ORDER_PURCHASE',
+          referenceId: orderData.id,
+          description: `₹${shoppingCashUsed} Shopping Cash spent on Order #${orderData.orderNumber || ''}`,
+        });
+      }
+
+      // Legacy Non-Member coin redemption deduction if coins were redeemed
+      if (coinsRedeemed > 0 && orderData.customerId) {
+        const coinAccount = dbService.getCoinAccount(orderData.customerId);
+        if (coinAccount) {
+          const newBalance = Math.max(0, coinAccount.availableBalance - coinsRedeemed);
+          dbService.saveCoinAccount({
+            ...coinAccount,
+            availableBalance: newBalance,
+            totalRedeemed: coinAccount.totalRedeemed + coinsRedeemed,
+          });
+          dbService.recordCoinTransaction({
+            id: `TXN-RED-${Date.now()}`,
+            customerId: orderData.customerId,
+            orderId: orderData.id,
+            orderNumber: orderData.orderNumber,
+            type: 'redemption',
+            amount: coinsRedeemed,
+            reason: `Redeemed on Order #${orderData.orderNumber}`,
+            balanceAfter: newBalance,
+            status: 'completed',
+            timestamp: new Date().toISOString(),
+          });
+        }
+
+        const rc = membershipService.getRewardCoinWallet(orderData.customerId);
+        const newCoinsBal = Math.max(0, rc.availableCoins - coinsRedeemed);
+        const db = getDb();
+        db.run(
+          "UPDATE reward_coin_wallets SET available_coins = ?, total_redeemed = total_redeemed + ?, updated_at = ? WHERE user_id = ?",
+          [newCoinsBal, coinsRedeemed, new Date().toISOString(), orderData.customerId]
+        );
+        membershipService._recordTransaction({
+          userId: orderData.customerId,
+          memberId: orderData.memberId || orderData.customerCode || orderData.customerId,
+          walletType: 'REWARD_COIN',
+          type: 'DEBIT',
+          amount: coinsRedeemed,
+          balanceAfter: newCoinsBal,
+          category: 'ORDER_PURCHASE',
+          referenceId: orderData.id,
+          description: `${coinsRedeemed} Reward Coins redeemed on Order #${orderData.orderNumber || ''}`,
+        });
       }
     }
 
@@ -1094,82 +1400,8 @@ apiRouter.post('/orders', (req, res) => {
       }
     }
 
-    // Process Shopping Cash deduction if used
-    if (shoppingCashUsed > 0 && orderData.customerId) {
-      const sc = membershipService.getShoppingCashWallet(orderData.customerId);
-      if (sc.availableBalance < shoppingCashUsed) {
-        return res.status(400).json({
-          error: `Insufficient Shopping Cash balance (Available: ₹${sc.availableBalance}, Required: ₹${shoppingCashUsed}).`,
-        });
-      }
-      const newBal = sc.availableBalance - shoppingCashUsed;
-      const db = getDb();
-      db.run(
-        "UPDATE shopping_cash_wallets SET available_balance = ?, total_spent = total_spent + ?, updated_at = ? WHERE user_id = ?",
-        [newBal, shoppingCashUsed, new Date().toISOString(), orderData.customerId]
-      );
-      membershipService._recordTransaction({
-        userId: orderData.customerId,
-        memberId: orderData.memberId || orderData.customerCode || orderData.customerId,
-        walletType: 'SHOPPING_CASH',
-        type: 'DEBIT',
-        amount: shoppingCashUsed,
-        balanceAfter: newBal,
-        category: 'ORDER_PURCHASE',
-        referenceId: orderData.id,
-        description: `₹${shoppingCashUsed} Shopping Cash spent on Order #${orderData.orderNumber || ''}`,
-      });
-      orderData.shopping_cash_used = shoppingCashUsed;
-      orderData.shoppingCashUsed = shoppingCashUsed;
-    }
-
-    // Handle coin redemption deduction if coins were redeemed
-    if (coinsRedeemed > 0 && orderData.customerId) {
-      const coinAccount = dbService.getCoinAccount(orderData.customerId);
-      if (coinAccount) {
-        const newBalance = Math.max(0, coinAccount.availableBalance - coinsRedeemed);
-        dbService.saveCoinAccount({
-          ...coinAccount,
-          availableBalance: newBalance,
-          totalRedeemed: coinAccount.totalRedeemed + coinsRedeemed,
-        });
-        dbService.recordCoinTransaction({
-          id: `TXN-RED-${Date.now()}`,
-          customerId: orderData.customerId,
-          orderId: orderData.id,
-          orderNumber: orderData.orderNumber,
-          type: 'redemption',
-          amount: coinsRedeemed,
-          reason: `Redeemed on Order #${orderData.orderNumber}`,
-          balanceAfter: newBalance,
-          status: 'completed',
-          timestamp: new Date().toISOString(),
-        });
-      }
-
-      // Also sync unified reward_coin_wallets table
-      const rc = membershipService.getRewardCoinWallet(orderData.customerId);
-      const newCoinsBal = Math.max(0, rc.availableCoins - coinsRedeemed);
-      const db = getDb();
-      db.run(
-        "UPDATE reward_coin_wallets SET available_coins = ?, total_redeemed = total_redeemed + ?, updated_at = ? WHERE user_id = ?",
-        [newCoinsBal, coinsRedeemed, new Date().toISOString(), orderData.customerId]
-      );
-      membershipService._recordTransaction({
-        userId: orderData.customerId,
-        memberId: orderData.memberId || orderData.customerCode || orderData.customerId,
-        walletType: 'REWARD_COIN',
-        type: 'DEBIT',
-        amount: coinsRedeemed,
-        balanceAfter: newCoinsBal,
-        category: 'ORDER_PURCHASE',
-        referenceId: orderData.id,
-        description: `${coinsRedeemed} Reward Coins redeemed on Order #${orderData.orderNumber || ''}`,
-      });
-    }
-
-    // Handle reward coins earned credit if eligible
-    if (orderData.rewardCoinsEarned > 0 && orderData.customerId) {
+    // Handle reward coins earned credit if eligible (Non-MG legacy store reward)
+    if (!mgPreview.isMgMember && orderData.rewardCoinsEarned > 0 && orderData.customerId) {
       const coinAccount = dbService.getCoinAccount(orderData.customerId);
       if (coinAccount) {
         const newBalance = coinAccount.availableBalance + orderData.rewardCoinsEarned;
@@ -1194,10 +1426,51 @@ apiRouter.post('/orders', (req, res) => {
     }
 
     const createdOrder = dbService.createOrder(orderData);
-    res.status(201).json({ success: true, order: createdOrder });
+    mgWalletDebitedOrderId = null; // Order persisted cleanly
+
+    // IMPORTANT: Product Purchase Referral MG Coin Commission is NEVER triggered on Pending/Unpaid orders!
+    // It triggers ONLY once payment is Paid / Admin-Verified / Delivered.
+    let purchaseCommissionResult = null;
+    if (createdOrder.paymentStatus === 'Paid' && createdOrder.customerId) {
+      const commissionBase = Math.max(
+        0,
+        (Number(createdOrder.merchandiseSubtotal) || 0) -
+        (Number(createdOrder.couponDiscount) || 0) -
+        (Number(createdOrder.shoppingCashUsed || createdOrder.shopping_cash_used) || 0) -
+        (Number(createdOrder.coinDiscountAmount || createdOrder.coinsRedeemed) || 0)
+      );
+      if (commissionBase > 0) {
+        try {
+          purchaseCommissionResult = mgCommissionService.distributeProductPurchaseCommission(
+            createdOrder.id,
+            createdOrder.customerId,
+            commissionBase
+          );
+        } catch (commErr) {
+          console.warn('[Order Create] Purchase commission warning:', commErr.message);
+        }
+      }
+    }
+
+    res.status(201).json({
+      success: true,
+      order: createdOrder,
+      mgWalletDebit: mgWalletDebitResult,
+      purchaseCommission: purchaseCommissionResult
+    });
   } catch (err) {
+    // Safe rollback if MG wallet was debited before order persistence failed
+    if (mgWalletDebitedOrderId) {
+      try {
+        mgCommissionService.reverseCheckoutWalletAtomic({
+          orderId: mgWalletDebitedOrderId,
+          orderNumber: mgWalletDebitedOrderId,
+          reason: 'Safe rollback due to order creation failure'
+        });
+      } catch (_) {}
+    }
     console.error('[API Create Order Error]', err);
-    res.status(500).json({ error: 'Failed to create order.' });
+    res.status(400).json({ error: err.message || 'Failed to create order.' });
   }
 });
 
@@ -1222,7 +1495,30 @@ const handleUpdateOrderStatus = (req, res) => {
     if (!updated) updated = dbService.getOrderById(req.params.id);
     if (!updated) return res.status(404).json({ error: 'Order not found.' });
 
-    // SPONSOR PURCHASE REWARDS: 10% Shopping Cash / Coins when order is Delivered or Completed
+    // MG PRODUCT PURCHASE REFERRAL MG COIN COMMISSION (Configurable L1–L4, Paid/Delivered only, Idempotent)
+    let purchaseCommissionResult = null;
+    if (paymentStatus === 'Paid' || targetStatus === 'Delivered' || targetStatus === 'Completed') {
+      try {
+        const commissionBase = Math.max(
+          0,
+          (Number(updated.merchandiseSubtotal) || Number(updated.totalAmount) || 0) -
+          (Number(updated.couponDiscount) || 0) -
+          (Number(updated.shoppingCashUsed || updated.shopping_cash_used) || 0) -
+          (Number(updated.coinDiscountAmount || updated.coinsRedeemed) || 0)
+        );
+        if (commissionBase > 0 && updated.customerId) {
+          purchaseCommissionResult = mgCommissionService.distributeProductPurchaseCommission(
+            updated.id,
+            updated.customerId,
+            commissionBase
+          );
+        }
+      } catch (err) {
+        console.warn('[Order Status Update] MG Purchase commission note:', err.message);
+      }
+    }
+
+    // SPONSOR PURCHASE REWARDS (Legacy non-MG): 10% Shopping Cash / Coins when order is Delivered or Completed
     if (targetStatus === 'Delivered' || targetStatus === 'Completed') {
       try {
         membershipService.processOrderSponsorRewards(updated.id);
@@ -1231,11 +1527,32 @@ const handleUpdateOrderStatus = (req, res) => {
       }
     }
 
-    // ORDER CANCELLATION REFUND & REVERSAL WORKFLOW
-    if (targetStatus === 'Cancelled') {
-      // 1. Reverse Shopping Cash back to customer wallet
+    // ORDER CANCELLATION / REFUND REVERSAL WORKFLOW
+    let mgWalletReversal = null;
+    let mgCommissionReversal = null;
+    if (targetStatus === 'Cancelled' || targetStatus === 'Refunded') {
+      // 0. Atomic MG Unified Wallet Reversal + MG Coin Product Purchase Commission Reversal
+      try {
+        mgWalletReversal = mgCommissionService.reverseCheckoutWalletAtomic({
+          orderId: updated.id,
+          orderNumber: updated.orderNumber,
+          reason: note || `Order ${targetStatus}`
+        });
+      } catch (err) {
+        console.warn('[Order Cancellation] MG wallet reversal note:', err.message);
+      }
+      try {
+        mgCommissionReversal = mgCommissionService.reverseProductPurchaseCommission(
+          updated.id,
+          note || `Order ${targetStatus}`
+        );
+      } catch (err) {
+        console.warn('[Order Cancellation] MG commission reversal note:', err.message);
+      }
+
+      // 1. Legacy Shopping Cash reversal (only if NOT already reversed via MG Unified Wallet)
       const scUsed = Number(updated.shoppingCashUsed || updated.shopping_cash_used) || 0;
-      if (scUsed > 0 && updated.customerId) {
+      if (!mgWalletReversal?.reversed && scUsed > 0 && updated.customerId) {
         const sc = membershipService.getShoppingCashWallet(updated.customerId);
         const restoredBal = sc.availableBalance + scUsed;
         const db = getDb();
@@ -1256,8 +1573,8 @@ const handleUpdateOrderStatus = (req, res) => {
         });
       }
 
-      // 2. Reverse Reward Coins back to customer balance
-      if (updated.coinsRedeemed > 0 && updated.customerId) {
+      // 2. Legacy Reward Coins reversal (only if NOT already reversed via MG Unified Wallet)
+      if (!mgWalletReversal?.reversed && updated.coinsRedeemed > 0 && updated.customerId) {
         const coinAccount = dbService.getCoinAccount(updated.customerId);
         if (coinAccount) {
           const newBalance = coinAccount.availableBalance + updated.coinsRedeemed;
@@ -1310,7 +1627,13 @@ const handleUpdateOrderStatus = (req, res) => {
       }
     }
 
-    res.json({ success: true, order: updated });
+    res.json({
+      success: true,
+      order: updated,
+      purchaseCommission: purchaseCommissionResult,
+      mgWalletReversal,
+      mgCommissionReversal
+    });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update order status.' });
   }
@@ -1328,6 +1651,27 @@ apiRouter.post('/admin/orders/:id/verify-payment', requireAdminAuth, (req, res) 
     const updated = dbService.verifyOrderPayment(req.params.id, adminName, notes);
     if (!updated) return res.status(404).json({ error: 'Order not found.' });
 
+    // Trigger MG Product Purchase Referral MG Coin Commission on verified Paid order!
+    let purchaseCommission = null;
+    try {
+      const commissionBase = Math.max(
+        0,
+        (Number(updated.merchandiseSubtotal) || Number(updated.totalAmount) || 0) -
+        (Number(updated.couponDiscount) || 0) -
+        (Number(updated.shoppingCashUsed || updated.shopping_cash_used) || 0) -
+        (Number(updated.coinDiscountAmount || updated.coinsRedeemed) || 0)
+      );
+      if (commissionBase > 0 && updated.customerId) {
+        purchaseCommission = mgCommissionService.distributeProductPurchaseCommission(
+          updated.id,
+          updated.customerId,
+          commissionBase
+        );
+      }
+    } catch (commErr) {
+      console.warn('[Verify Order Payment] MG Purchase commission warning:', commErr.message);
+    }
+
     dbService.logAudit(
       'admin',
       adminName,
@@ -1335,7 +1679,12 @@ apiRouter.post('/admin/orders/:id/verify-payment', requireAdminAuth, (req, res) 
       `Admin verified UPI payment for Order #${updated.orderNumber}. Order marked Paid & Confirmed.`
     );
 
-    res.json({ success: true, order: updated, message: `Payment verified successfully for Order #${updated.orderNumber}.` });
+    res.json({
+      success: true,
+      order: updated,
+      purchaseCommission,
+      message: `Payment verified successfully for Order #${updated.orderNumber}.`
+    });
   } catch (err) {
     res.status(500).json({ error: 'Failed to verify order payment.' });
   }
@@ -1355,6 +1704,21 @@ apiRouter.post('/admin/orders/:id/reject-payment', requireAdminAuth, (req, res) 
       `Payment rejected by admin: ${reason || 'Invalid or duplicate UTR'}`
     );
 
+    // Reverse any MG checkout wallet debit and any MG purchase commission on rejected payment
+    let mgWalletReversal = null;
+    let mgCommissionReversal = null;
+    try {
+      mgWalletReversal = mgCommissionService.reverseCheckoutWalletAtomic({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        reason: `Payment rejected: ${reason || 'Invalid or duplicate UTR'}`
+      });
+      mgCommissionReversal = mgCommissionService.reverseProductPurchaseCommission(
+        order.id,
+        `Payment rejected: ${reason || 'Invalid or duplicate UTR'}`
+      );
+    } catch (_) {}
+
     dbService.logAudit(
       'admin',
       adminName,
@@ -1362,16 +1726,31 @@ apiRouter.post('/admin/orders/:id/reject-payment', requireAdminAuth, (req, res) 
       `Admin rejected UPI payment for Order #${order.orderNumber}. Reason: ${reason || 'Invalid or duplicate UTR'}`
     );
 
-    res.json({ success: true, order: updated, message: `Payment rejected for Order #${order.orderNumber}.` });
+    res.json({
+      success: true,
+      order: updated,
+      mgWalletReversal,
+      mgCommissionReversal,
+      message: `Payment rejected for Order #${order.orderNumber}.`
+    });
   } catch (err) {
     res.status(500).json({ error: 'Failed to reject order payment.' });
   }
 });
 
-// Admin Customer Management Directory (Part 4)
+// Admin Customer Management Directory (Part 4 — enriched with canonical MG Member ID & live wallets)
 apiRouter.get('/admin/customers', requireAdminAuth, (req, res) => {
   try {
-    const customers = dbService.getCustomers();
+    const rawCustomers = dbService.getCustomers();
+    const customers = rawCustomers.map((c) => {
+      const enriched = enrichWithCanonicalMgIdentity(c, req);
+      return {
+        ...enriched,
+        coinBalance: enriched.isMgMember && enriched.mgWallets
+          ? enriched.mgWallets.mgCoinBalance
+          : (c.coinBalance ?? 0)
+      };
+    });
     res.json({ success: true, count: customers.length, customers });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch customer directory.' });

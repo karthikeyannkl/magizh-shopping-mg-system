@@ -365,7 +365,7 @@ export const CartPage: React.FC<CartPageProps> = ({
               </div>
 
               <div className="flex justify-between text-gray-600">
-                <span>Delivery Charges</span>
+                <span>Delivery Charges (Payable Separately)</span>
                 <span>
                   {deliveryCharge === 0 ? (
                     <span className="text-emerald-700 font-bold">FREE (Above ₹500)</span>
@@ -383,8 +383,8 @@ export const CartPage: React.FC<CartPageProps> = ({
               <div className="border-t border-cream-200 pt-2 flex justify-between items-baseline">
                 <div>
                   <span className="text-sm font-black text-darkbrown-900 block">Subtotal Payable</span>
-                  <span className="text-[10px] text-b5-700 font-bold">
-                    MG Coin redemption (up to 50%) applied at next step
+                  <span className="text-[10px] text-amber-800 font-bold block">
+                    Shopping Cash &amp; MG Coins apply to products only; delivery is paid separately.
                   </span>
                 </div>
                 <span className="text-lg font-black text-magizh-900">

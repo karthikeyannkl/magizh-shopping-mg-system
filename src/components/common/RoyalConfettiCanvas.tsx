@@ -136,12 +136,12 @@ export const RoyalConfettiCanvas: React.FC<RoyalConfettiCanvasProps> = ({
           ctx.strokeStyle = '#FEF08A';
           ctx.stroke();
 
-          // B5 Symbol in center
+          // MG Symbol in center
           ctx.fillStyle = '#FFFFFF';
           ctx.font = `bold ${Math.round(p.size * 0.75)}px sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('B5', 0, 0.5);
+          ctx.fillText('MG', 0, 0.5);
         } else if (p.type === 'sparkle') {
           // 4-Point Golden Sparkle
           const r = p.size * 0.75;

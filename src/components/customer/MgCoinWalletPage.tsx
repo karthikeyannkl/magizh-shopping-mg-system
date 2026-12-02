@@ -54,10 +54,22 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
   const [requestNotice, setRequestNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Synchronize Live Coin Account and Transactions from Server Database
+  const [mgStatus, setMgStatus] = useState<any | null>(() => StorageService.getCachedMgStatus());
+  const canonicalMemberId =
+    mgStatus?.isMgMember && mgStatus?.memberId
+      ? mgStatus.memberId
+      : /^MG\d{5}$/i.test((currentUser as any)?.memberId || '')
+        ? (currentUser as any).memberId
+        : /^MG\d{5}$/i.test(currentUser?.customerCode || '')
+          ? currentUser.customerCode
+          : null;
+
   const loadProfileAndLedger = () => {
     if (currentUser.id && !currentUser.isGuest) {
-      fetch(`/api/customer/profile/${encodeURIComponent(currentUser.id)}`)
+      StorageService.syncUnifiedMemberProfile(currentUser.id).then((st) => {
+        if (st) setMgStatus(st);
+      });
+      fetch(`/api/customer/profile/${encodeURIComponent(currentUser.id)}?_t=${Date.now()}`, { cache: 'no-store' })
         .then((r) => r.json())
         .then((data) => {
           if (data.success && data.profile) {
@@ -191,7 +203,11 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
             </span>
           </div>
           <p className="text-xs text-gray-500 mt-0.5">
-            Customer ID: <span className="font-mono font-bold text-darkbrown-900">{currentUser.customerCode}</span>
+            {canonicalMemberId ? (
+              <>Member ID: <span className="font-mono font-bold text-darkbrown-900">{canonicalMemberId}</span></>
+            ) : (
+              <span>Magizh Shopping Rewards Wallet</span>
+            )}
           </p>
         </div>
 
@@ -397,7 +413,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                           isPositive ? 'text-emerald-700' : 'text-rose-600'
                         }`}
                       >
-                        {isPositive ? '+' : '-'}{Math.abs(Number(tx.amount) || 0)} B5
+                        {isPositive ? '+' : '-'}{Math.abs(Number(tx.amount) || 0)} MG
                       </span>
                       <span className="text-[10px] text-gray-500 font-mono">
                         Bal: {tx.balanceAfter}
@@ -481,7 +497,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                   </p>
                   {req.b5Id && (
                     <p className="text-[11px] text-gray-500 font-mono">
-                      B5 ID Ref: <span className="font-semibold">{req.b5Id}</span>
+                      MG Member ID Ref: <span className="font-semibold">{req.b5Id}</span>
                     </p>
                   )}
                   {req.adminNotes && (
@@ -568,17 +584,17 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                   />
                 </div>
 
-                {/* 4. B5 ID (Manual Reference Only) */}
+                {/* 4. MG Member ID (Manual Reference Only) */}
                 <div>
                   <label className="block font-bold text-darkbrown-800 mb-1">
-                    B5 ID (Manual Reference)
+                    MG Member ID (Optional Reference)
                   </label>
                   <input
                     type="text"
                     value={reqB5Id}
-                    onChange={(e) => setReqB5Id(e.target.value)}
-                    placeholder="e.g. B5-88492"
-                    className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-mono font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-b5-500"
+                    onChange={(e) => setReqB5Id(e.target.value.toUpperCase())}
+                    placeholder="e.g. MG41477"
+                    className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-mono font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
                   />
                   <span className="text-[10px] text-gray-500 block mt-0.5">
                     For manual verification by Magizh Admin only. No external API is accessed.

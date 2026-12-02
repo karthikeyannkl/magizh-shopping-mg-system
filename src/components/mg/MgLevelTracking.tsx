@@ -76,7 +76,7 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
   );
 
   const slotsInCurrentLevel = (overview?.slots || []).filter(
-    (s: SenioritySlotItem) => s.level_number === selectedLevel
+    (s: any) => (s.levelNumber ?? s.level_number) === selectedLevel
   );
 
   const approvedBalance = overview?.balances?.approvedIncentive || 0.0;
@@ -255,49 +255,97 @@ export const MgLevelTracking: React.FC<MgLevelTrackingProps> = ({ user }) => {
           )}
         </div>
 
-        {/* 5-SLOT LEVEL SALES INCENTIVE OVERVIEW (NO INTERNAL ACTIVATION METRICS) */}
+        {/* 5-SLOT LEVEL SALES INCENTIVE OVERVIEW (BACKEND-DRIVEN SLOT COMPLETION COLORS) */}
         <div className="space-y-3">
-          <h4 className="text-xs font-black text-darkbrown-900 uppercase tracking-wider">
-            5-Slot Level Sales Incentive Overview
-          </h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-black text-darkbrown-900 uppercase tracking-wider">
+              5-Slot Level Sales Incentive Overview
+            </h4>
+            <div className="flex items-center gap-3 text-[10px] font-bold">
+              <span className="flex items-center gap-1 text-emerald-700">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                Completed
+              </span>
+              <span className="flex items-center gap-1 text-blue-700">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
+                In Progress
+              </span>
+              <span className="flex items-center gap-1 text-gray-500">
+                <span className="w-2.5 h-2.5 rounded-full bg-gray-300 inline-block" />
+                Pending
+              </span>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
             {[1, 2, 3, 4, 5].map((slotNum) => {
-              const slotRecord = slotsInCurrentLevel.find((s: any) => s.slot_number === slotNum);
-              const isEarned = !!slotRecord;
-              const isPaid = slotRecord?.payment_status === 'CASH_PAID';
+              const slotRecord: any = slotsInCurrentLevel.find(
+                (s: any) => (s.slotNumber ?? s.slot_number) === slotNum
+              );
+              const isPaid = (slotRecord?.paymentStatus ?? slotRecord?.payment_status) === 'CASH_PAID';
+              const isCompleted = Boolean(slotRecord);
+              const earnedSlotsCount = Math.max(
+                slotsInCurrentLevel.length,
+                Number(seniorityInCurrentLevel?.activeSlotsEarned || 0)
+              );
+              const currentProgress = Number(seniorityInCurrentLevel?.currentSlotProgress || 0);
+              const isInProgress =
+                !isCompleted &&
+                Boolean(seniorityInCurrentLevel) &&
+                seniorityInCurrentLevel.queueStatus === 'ACTIVE' &&
+                slotNum === earnedSlotsCount + 1 &&
+                (currentProgress > 0 || seniorityInCurrentLevel.isActiveHead);
 
               return (
                 <div
                   key={slotNum}
-                  className={`p-4 rounded-2xl border text-center transition-all ${
-                    isPaid
-                      ? 'bg-emerald-50 border-emerald-300 shadow-2xs'
-                      : isEarned
-                      ? 'bg-amber-50 border-amber-300 shadow-2xs'
-                      : 'bg-cream-50/50 border-cream-200 opacity-60'
+                  data-slot-number={slotNum}
+                  data-slot-state={isPaid ? 'cash_paid' : isCompleted ? 'completed' : isInProgress ? 'in_progress' : 'pending'}
+                  className={`p-4 rounded-2xl border-2 text-center transition-all ${
+                    isPaid || isCompleted
+                      ? 'bg-emerald-50 border-emerald-500 shadow-sm ring-1 ring-emerald-200'
+                      : isInProgress
+                      ? 'bg-blue-50 border-blue-400 shadow-xs ring-1 ring-blue-200'
+                      : 'bg-cream-50/70 border-cream-300 opacity-75'
                   }`}
                 >
-                  <span className="text-[10px] font-black uppercase tracking-wider block text-gray-500">
+                  <span
+                    className={`text-[10px] font-black uppercase tracking-wider block ${
+                      isPaid || isCompleted
+                        ? 'text-emerald-800'
+                        : isInProgress
+                        ? 'text-blue-800'
+                        : 'text-gray-500'
+                    }`}
+                  >
                     Slot {slotNum}
                   </span>
-                  <div className="text-base font-black mt-1 text-darkbrown-900">
+                  <div
+                    className={`text-base font-black mt-1 ${
+                      isPaid || isCompleted ? 'text-emerald-950' : isInProgress ? 'text-blue-950' : 'text-darkbrown-900'
+                    }`}
+                  >
                     ₹{(currentLevelInfo?.incentive_amount_per_slot || 0).toLocaleString()}
                   </div>
                   <div className="mt-2">
                     {isPaid ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-600 text-white shadow-2xs">
                         <CheckCircle2 className="w-3 h-3" />
                         <span>CASH PAID</span>
                       </span>
-                    ) : isEarned ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                    ) : isCompleted ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-600 text-white shadow-2xs">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>COMPLETED</span>
+                      </span>
+                    ) : isInProgress ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-600 text-white shadow-2xs">
                         <Clock className="w-3 h-3" />
-                        <span>APPROVED</span>
+                        <span>IN PROGRESS</span>
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-200 text-gray-600">
-                        IN PROGRESS
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-200 text-gray-600">
+                        PENDING
                       </span>
                     )}
                   </div>

@@ -422,7 +422,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                       </span>
                       <span className="text-sm font-black text-b5-700 font-mono flex items-center gap-1">
                         <Coins className="w-3.5 h-3.5" />
-                        {bill.coinsToRedeem} B5
+                        {bill.coinsToRedeem} MG
                       </span>
                     </div>
                     <div>
@@ -542,7 +542,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                   <span className="font-mono font-bold text-darkbrown-900">₹{activeBillModal.billAmount}</span>
                 </div>
                 <div className="flex justify-between text-b5-800 font-bold">
-                  <span>MG Coins Redeemed (1 B5 = ₹1):</span>
+                  <span>MG Coins Redeemed (1 MG Coin = ₹1):</span>
                   <span className="font-mono">-₹{activeBillModal.coinsToRedeem} ({activeBillModal.coinsToRedeem} Coins)</span>
                 </div>
                 <div className="flex justify-between text-gray-600">

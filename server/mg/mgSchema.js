@@ -16,13 +16,26 @@ export function initMgMembershipSchema() {
     db.run(sql);
   }
 
+  const migration002Path = path.join(__dirname, '..', '..', 'migrations', '002_wallet_checkout_and_commissions.sql');
+  if (fs.existsSync(migration002Path)) {
+    const sql2 = fs.readFileSync(migration002Path, 'utf8');
+    db.run(sql2);
+  }
+
+  const migration003Path = path.join(__dirname, '..', '..', 'migrations', '003_b5_cleanup_and_canonical_identity.sql');
+  if (fs.existsSync(migration003Path)) {
+    const sql3 = fs.readFileSync(migration003Path, 'utf8');
+    db.run(sql3);
+  }
+
   seedDefaultMgLevels(db);
   seedDefaultMgRootSponsor(db);
   seedDefaultMgPaymentConfig(db);
   seedInitialSolvencyPoolIfEmpty(db);
+  seedDefaultCommissionConfigs(db);
 
   persistDatabase();
-  console.log('[MG Integration] Unified MG Membership schema initialized & verified on magizh.sqlite.');
+  console.log('[MG Integration] Unified MG Membership schema (001 + 002 + 003) initialized & verified on magizh.sqlite.');
 }
 
 function seedDefaultMgLevels(db) {
@@ -106,5 +119,56 @@ function seedInitialSolvencyPoolIfEmpty(db) {
       order_id, order_date, product_sales_gross, product_cost_cogs,
       gross_profit, operating_expenses, net_retail_profit, sales_incentive_budget_pool, created_at
     ) VALUES ('MAGIZH-RETAIL-POOL-INIT', ?, 500000.0, 275000.0, 225000.0, 75000.0, 150000.0, 60000.0, ?)
+  `, [nowIso, nowIso]);
+}
+
+function seedDefaultCommissionConfigs(db) {
+  const countRes = db.exec('SELECT COUNT(*) FROM mg_commission_config');
+  if ((countRes[0]?.values[0]?.[0] || 0) >= 2) return;
+
+  const nowIso = new Date().toISOString();
+
+  // Section A: Product Purchase Commission -> MG Coin Wallet (L1=2%, L2=3%, L3=5%, L4=10%)
+  db.run(`
+    INSERT OR IGNORE INTO mg_commission_config (
+      config_type, title, destination_wallet,
+      l1_percent, l2_percent, l3_percent, l4_percent,
+      l1_enabled, l2_enabled, l3_enabled, l4_enabled,
+      calculation_base_policy, calculation_base_description,
+      policy_approved, policy_approved_by, policy_approved_at,
+      updated_by, updated_at
+    ) VALUES (
+      'PRODUCT_PURCHASE_MG_COIN',
+      'Product Purchase Referral Commission – MG Coin',
+      'MG_COIN',
+      2.0, 3.0, 5.0, 10.0,
+      1, 1, 1, 1,
+      'ELIGIBLE_SUBTOTAL_AFTER_DISCOUNT',
+      'Calculated strictly on Eligible Product Merchandise Subtotal after Coupon & Wallet Discounts, EXCLUDING delivery charges, taxes, and refunded amounts. Credited ONLY after order payment is verified/delivered.',
+      1, 'System Seed (Staging Verification)', ?,
+      'System', ?
+    )
+  `, [nowIso, nowIso]);
+
+  // Section B: Level Upgrade Commission -> Shopping Cash Wallet (L1=2%, L2=3%, L3=5%, L4=10%)
+  db.run(`
+    INSERT OR IGNORE INTO mg_commission_config (
+      config_type, title, destination_wallet,
+      l1_percent, l2_percent, l3_percent, l4_percent,
+      l1_enabled, l2_enabled, l3_enabled, l4_enabled,
+      calculation_base_policy, calculation_base_description,
+      policy_approved, policy_approved_by, policy_approved_at,
+      updated_by, updated_at
+    ) VALUES (
+      'LEVEL_UPGRADE_SHOPPING_CASH',
+      'Level Upgrade Commission – Shopping Cash',
+      'SHOPPING_CASH',
+      2.0, 3.0, 5.0, 10.0,
+      1, 1, 1, 1,
+      'APPROVED_UPGRADE_FEE_RECEIVED',
+      'Calculated strictly on the Actual Approved Level Upgrade Fee received (e.g., Level 2 ₹3,500), EXCLUDING non-commissionable fees. Credited ONLY after Admin confirms & approves the upgrade.',
+      1, 'System Seed (Staging Verification)', ?,
+      'System', ?
+    )
   `, [nowIso, nowIso]);
 }

@@ -17,6 +17,10 @@ import {
   Zap,
   Store,
   RefreshCw,
+  ShoppingBag,
+  Coins,
+  Wallet,
+  Crown,
 } from 'lucide-react';
 import { StorageService, subscribe } from '../../services/storage';
 import { Product, ProductCategory, WeightVariant, CategoryInfo, PromotionalBanner } from '../../types';
@@ -28,6 +32,8 @@ interface HomePageProps {
   onNavigateCategory: (category: ProductCategory) => void;
   onNavigatePartnerShops?: () => void;
   onNavigateTab?: (tab: string) => void;
+  onOpenWalletCard?: (walletType: 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH') => void;
+  onOpenAuth?: () => void;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -37,10 +43,15 @@ export const HomePage: React.FC<HomePageProps> = ({
   onNavigateCategory,
   onNavigatePartnerShops,
   onNavigateTab,
+  onOpenWalletCard,
+  onOpenAuth,
 }) => {
   const [products, setProducts] = useState<Product[]>(StorageService.getProducts());
   const [categories, setCategories] = useState<CategoryInfo[]>(StorageService.getCategories());
   const [banners, setBanners] = useState<PromotionalBanner[]>(StorageService.getBanners());
+  const [mgStatus, setMgStatus] = useState<any | null>(() => StorageService.getCachedMgStatus());
+  const [currentUser, setCurrentUser] = useState(() => StorageService.getCurrentUser());
+  const isLoggedIn = Boolean(currentUser && currentUser.id && !currentUser.isGuest && currentUser.id !== 'cust-guest');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -52,13 +63,14 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [addedAlert, setAddedAlert] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  // Authoritative live catalog fetch directly from server backend
+  // Authoritative live catalog & promotional banners fetch directly from server backend
   const refreshCatalogFromBackend = async () => {
     try {
       setIsRefreshing(true);
-      const [prodRes, catRes] = await Promise.all([
+      const [prodRes, catRes, banRes] = await Promise.all([
         fetch('/api/products').catch(() => null),
         fetch('/api/categories').catch(() => null),
+        fetch('/api/banners').catch(() => null),
       ]);
 
       if (prodRes && prodRes.ok) {
@@ -75,6 +87,14 @@ export const HomePage: React.FC<HomePageProps> = ({
           setCategories(catData.categories);
         }
       }
+
+      if (banRes && banRes.ok) {
+        const banData = await banRes.json();
+        const rawBanners = Array.isArray(banData.banners) ? banData.banners : Array.isArray(banData) ? banData : null;
+        if (rawBanners) {
+          setBanners(rawBanners);
+        }
+      }
     } catch (err) {
       console.warn('[HomePage] Failed to refresh live catalog:', err);
     } finally {
@@ -84,7 +104,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   useEffect(() => {
     refreshCatalogFromBackend();
-  }, []);
+    if (isLoggedIn) {
+      StorageService.syncUnifiedMemberProfile(currentUser.id);
+    }
+  }, [currentUser?.id]);
 
   // Flash Sale Timer countdown (e.g. 5 hours 42 mins)
   const [timeLeft, setTimeLeft] = useState({ hours: 5, minutes: 42, seconds: 18 });
@@ -99,11 +122,19 @@ export const HomePage: React.FC<HomePageProps> = ({
     const unsubBans = subscribe('bannersChanged', (newBans: PromotionalBanner[]) => {
       setBanners(newBans);
     });
+    const unsubMg = subscribe('mgUnifiedStatusChanged', (st: any) => {
+      setMgStatus(st);
+    });
+    const unsubUser = subscribe('currentUserChanged', (u: any) => {
+      setCurrentUser(u && u.id && !u.isGuest ? u : StorageService.getCurrentUser());
+    });
 
     return () => {
       unsubProds();
       unsubCats();
       unsubBans();
+      unsubMg();
+      unsubUser();
     };
   }, []);
 
@@ -370,6 +401,110 @@ export const HomePage: React.FC<HomePageProps> = ({
         </select>
       </div>
 
+      {/* THREE AUTHORITATIVE MG WALLET CARDS (ONE HORIZONTAL ROW ON MOBILE & DESKTOP — IMMEDIATELY ABOVE FESTIVAL BANNER) */}
+      {isLoggedIn && mgStatus?.isMgMember && mgStatus?.wallets ? (
+        <section aria-label="MG Member Three Wallets" className="space-y-1.5">
+          <div className="flex items-center justify-between px-0.5 text-[10px] sm:text-xs">
+            <span className="font-black text-darkbrown-900 flex items-center gap-1.5">
+              <Crown className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>My MG Wallets</span>
+            </span>
+            <span className="font-mono font-black text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">
+              ID: {mgStatus.memberId}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-3 w-full">
+            {/* 1. SHOPPING CASH — GREEN */}
+            <button
+              type="button"
+              onClick={() => onOpenWalletCard ? onOpenWalletCard('SHOPPING_CASH') : onNavigateTab?.('membership')}
+              className="min-w-0 text-left bg-gradient-to-br from-emerald-600 to-emerald-800 hover:from-emerald-700 hover:to-emerald-900 text-white rounded-2xl p-2 sm:p-4 shadow-md border border-emerald-500/40 transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-0.5">
+                <span className="text-[8.5px] sm:text-xs font-extrabold uppercase tracking-tight text-emerald-100 leading-tight whitespace-nowrap">
+                  Shopping Cash
+                </span>
+                <ShoppingBag className="w-3 h-3 sm:w-4 sm:h-4 text-emerald-200 shrink-0 hidden min-[375px]:block" />
+              </div>
+              <div className="text-sm sm:text-xl font-black mt-1 font-mono truncate">
+                ₹{Number(mgStatus.wallets.shoppingCashBalance || 0).toLocaleString()}
+              </div>
+              <div className="text-[9px] sm:text-[10px] text-emerald-100/90 mt-0.5 truncate">
+                View Ledger →
+              </div>
+            </button>
+
+            {/* 2. MG COIN — ORANGE */}
+            <button
+              type="button"
+              onClick={() => onOpenWalletCard ? onOpenWalletCard('MG_COIN') : onNavigateTab?.('wallet')}
+              className="min-w-0 text-left bg-gradient-to-br from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-2xl p-2 sm:p-4 shadow-md border border-orange-400/40 transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-0.5">
+                <span className="text-[8.5px] sm:text-xs font-extrabold uppercase tracking-tight text-amber-100 leading-tight whitespace-nowrap">
+                  MG Coin
+                </span>
+                <Coins className="w-3 h-3 sm:w-4 sm:h-4 text-amber-100 shrink-0" />
+              </div>
+              <div className="text-sm sm:text-xl font-black mt-1 font-mono truncate">
+                {Number(mgStatus.wallets.mgCoinBalance || 0).toLocaleString()}
+              </div>
+              <div className="text-[9px] sm:text-[10px] text-amber-100/90 mt-0.5 truncate">
+                Coins • History →
+              </div>
+            </button>
+
+            {/* 3. WITHDRAWAL CASH — DEEP BROWN */}
+            <button
+              type="button"
+              onClick={() => onOpenWalletCard ? onOpenWalletCard('WITHDRAWAL_CASH') : onNavigateTab?.('membership')}
+              className="min-w-0 text-left bg-gradient-to-br from-darkbrown-900 to-darkbrown-800 hover:from-black hover:to-darkbrown-900 text-white rounded-2xl p-2 sm:p-4 shadow-md border border-amber-500/30 transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-0.5">
+                <span className="text-[8.5px] sm:text-xs font-extrabold uppercase tracking-tight text-amber-200 leading-tight whitespace-nowrap">
+                  Withdrawal
+                </span>
+                <Wallet className="w-3 h-3 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+              </div>
+              <div className="text-sm sm:text-xl font-black mt-1 font-mono truncate">
+                ₹{Number(mgStatus.wallets.withdrawalCashBalance || 0).toLocaleString()}
+              </div>
+              <div className="text-[9px] sm:text-[10px] text-amber-200/90 mt-0.5 truncate">
+                Payouts →
+              </div>
+            </button>
+          </div>
+        </section>
+      ) : (
+        <div className="bg-gradient-to-r from-amber-50 via-white to-emerald-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 sm:px-5 sm:py-3 shadow-2xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <Crown className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-black text-darkbrown-900 truncate">
+                Unlock Shopping Cash, MG Coins &amp; Withdrawal Wallets
+              </p>
+              <p className="text-[10px] sm:text-[11px] text-gray-600 truncate">
+                {isLoggedIn
+                  ? 'Join MG Membership using your existing Magizh account — no second password needed.'
+                  : 'Sign in or register to unlock MG Membership wallets and referral rewards.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!isLoggedIn && onOpenAuth) onOpenAuth();
+              else if (onNavigateTab) onNavigateTab('membership');
+            }}
+            className="px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-darkbrown-900 hover:bg-black text-amber-300 text-[11px] sm:text-xs font-black whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
+          >
+            {isLoggedIn ? 'Join MG →' : 'Sign In →'}
+          </button>
+        </div>
+      )}
+
       {/* Dynamic Festival Hero Promotional Banner Slider (CMS Connected) */}
       <div
         className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-magizh-900 via-magizh-800 to-darkbrown-950 text-white p-5 sm:p-8 shadow-card border border-magizh-700/40 min-h-[220px] sm:min-h-[260px] flex flex-col justify-between group cursor-pointer hover:border-amber-400/60 transition-all"
@@ -432,27 +567,33 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         {/* Carousel Navigation Arrows & Indicators if > 1 banner */}
         {activeBanners.length > 1 && (
-          <div className="relative z-10 flex items-center justify-between pt-4 mt-2">
-            {/* Slide dots */}
-            <div className="flex items-center gap-1.5">
-              {activeBanners.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  aria-label={`Go to slide ${idx + 1}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setCurrentSlide(idx);
-                  }}
-                  className={`h-2 rounded-full transition-all cursor-pointer ${
-                    idx === currentSlide ? 'w-6 bg-b5-400' : 'w-2 bg-white/40 hover:bg-white/70'
-                  }`}
-                />
-              ))}
+          <div className="relative z-10 flex items-center justify-between gap-2 pt-4 mt-2">
+            {/* Slide dots (capped on mobile so Next arrow is never pushed off-screen) */}
+            <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+              {activeBanners.length <= 6 ? (
+                activeBanners.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    aria-label={`Go to slide ${idx + 1}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCurrentSlide(idx);
+                    }}
+                    className={`h-2 rounded-full transition-all cursor-pointer shrink-0 ${
+                      idx === currentSlide ? 'w-6 bg-amber-400' : 'w-2 bg-white/40 hover:bg-white/70'
+                    }`}
+                  />
+                ))
+              ) : (
+                <span className="text-[11px] font-mono font-bold text-cream-200 bg-black/30 px-2.5 py-1 rounded-full border border-white/15">
+                  {currentSlide + 1} / {activeBanners.length}
+                </span>
+              )}
             </div>
 
             {/* Prev / Next Buttons */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 aria-label="Previous Banner"
@@ -740,7 +881,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     {/* MG Coin Reward & Redemption Chip */}
                     <div className="absolute bottom-2 left-2 bg-white/95 backdrop-blur-xs text-b5-700 border border-b5-200 text-[10px] font-black px-1.5 py-0.5 rounded-full flex items-center gap-1 shadow-2xs">
                       <span>🪙</span>
-                      <span>+{estCoinsEarned} B5</span>
+                      <span>+{estCoinsEarned} MG</span>
                       <span className="text-[9px] text-emerald-800 bg-emerald-100 px-1 py-0.2 rounded font-bold">
                         {product.b5CoinRedemptionPercentage !== undefined ? product.b5CoinRedemptionPercentage : 20}% Cap
                       </span>

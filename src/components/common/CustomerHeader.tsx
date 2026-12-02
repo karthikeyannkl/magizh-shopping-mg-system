@@ -18,20 +18,42 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
 }) => {
   const [currentUser, setCurrentUser] = useState<User>(StorageService.getCurrentUser());
   const [coinAccount, setCoinAccount] = useState(StorageService.getCoinAccount(currentUser.id));
+  const [mgStatus, setMgStatus] = useState<any | null>(StorageService.getCachedMgStatus());
   const [cartCount, setCartCount] = useState(
     StorageService.getCart().reduce((acc, item) => acc + item.quantity, 0)
   );
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
-  const isLoggedIn = Boolean(currentUser && currentUser.id && !currentUser.isGuest);
+  const isLoggedIn = Boolean(currentUser && currentUser.id && !currentUser.isGuest && currentUser.id !== 'cust-guest');
+  const canonicalMemberId =
+    mgStatus?.isMgMember && mgStatus?.memberId
+      ? mgStatus.memberId
+      : /^MG\d{5}$/i.test((currentUser as any)?.memberId || '')
+        ? (currentUser as any).memberId
+        : /^MG\d{5}$/i.test(currentUser?.customerCode || '')
+          ? currentUser.customerCode
+          : null;
+  const authoritativeCoinBalance =
+    mgStatus?.isMgMember && mgStatus?.wallets
+      ? Number(mgStatus.wallets.mgCoinBalance || 0)
+      : Number(coinAccount?.availableBalance || 0);
 
   useEffect(() => {
-    const unsubUser = subscribe('currentUserChanged', (user: User) => {
-      setCurrentUser(user);
-      setCoinAccount(StorageService.getCoinAccount(user.id));
-    });
+    if (isLoggedIn) {
+      StorageService.syncUnifiedMemberProfile(currentUser.id);
+    }
+    const handleUserChange = (user: User) => {
+      const resolved = user && user.id && !user.isGuest ? user : StorageService.getCurrentUser();
+      setCurrentUser(resolved);
+      setCoinAccount(StorageService.getCoinAccount(resolved.id));
+    };
+    const unsubUser = subscribe('currentUserChanged', handleUserChange);
+    const unsubCust = subscribe('customerUserChanged', handleUserChange);
     const unsubCoin = subscribe('coinAccountChanged', () => {
-      setCoinAccount(StorageService.getCoinAccount(currentUser.id));
+      setCoinAccount(StorageService.getCoinAccount(StorageService.getCurrentUser().id));
+    });
+    const unsubMg = subscribe('mgUnifiedStatusChanged', (st: any) => {
+      setMgStatus(st);
     });
     const unsubCart = subscribe('cartChanged', (cart) => {
       setCartCount(cart.reduce((acc: number, item: any) => acc + item.quantity, 0));
@@ -39,7 +61,9 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
 
     return () => {
       unsubUser();
+      unsubCust();
       unsubCoin();
+      unsubMg();
       unsubCart();
     };
   }, [currentUser.id]);
@@ -121,13 +145,13 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
             </button>
           )}
 
-          {/* Native MG Membership Link */}
+          {/* Native MG Membership Link (Desktop only — mobile uses BottomNav & Profile Dropdown to prevent logo obstruction) */}
           <button
             onClick={() => {
               if (!isLoggedIn) onOpenAuth();
               else onNavigate('membership');
             }}
-            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-bold transition-all border cursor-pointer ${
+            className={`hidden md:inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-bold transition-all border cursor-pointer ${
               currentTab === 'membership' || currentTab === 'user'
                 ? 'bg-amber-600 border-amber-700 text-white shadow-sm'
                 : 'bg-gradient-to-r from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 border-amber-300 text-amber-900 shadow-2xs'
@@ -155,64 +179,56 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
             <span>Partner Shops</span>
           </button>
 
-          {/* My Wallet (MG Coin Wallet Badge) */}
-          {isLoggedIn ? (
+          {/* My Wallet (MG Coin Wallet Badge — Live Authoritative Balance) */}
+          {isLoggedIn && (
             <button
               onClick={() => onNavigate('wallet')}
-              className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 hover:border-b5-400 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full shadow-2xs hover:shadow transition-all group shrink-0"
-              title="Click to view your My Wallet (MG Coins)"
+              className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 hover:border-amber-500 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full shadow-2xs hover:shadow transition-all group shrink-0"
+              title="Click to view your MG Coin Wallet"
             >
-              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gradient-to-br from-b5-500 to-b5-700 text-white flex items-center justify-center shadow-inner group-hover:rotate-12 transition-transform shrink-0">
+              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-inner group-hover:rotate-12 transition-transform shrink-0">
                 <Coins className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </div>
               <div className="text-left pr-0.5 sm:pr-1">
-                <span className="hidden sm:block text-[10px] font-semibold text-b5-800 leading-none">My Wallet</span>
-                <span className="text-xs font-black text-b5-700 leading-tight">
-                  {coinAccount.availableBalance}
+                <span className="hidden sm:block text-[10px] font-semibold text-amber-900 leading-none">MG Coins</span>
+                <span className="text-xs font-black text-amber-800 leading-tight font-mono">
+                  {authoritativeCoinBalance.toLocaleString()}
                 </span>
               </div>
             </button>
-          ) : (
-            <button
-              onClick={onOpenAuth}
-              className="flex items-center gap-1 text-[11px] sm:text-xs font-bold text-magizh-900 bg-magizh-50 hover:bg-magizh-100 border border-magizh-300 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full transition-colors shrink-0"
-            >
-              <UserIcon className="w-3.5 h-3.5 text-magizh-800" />
-              <span>Sign In</span>
-            </button>
           )}
 
-          {/* Cart Icon */}
+          {/* Cart Icon (Desktop/Tablet header — mobile uses BottomNav Cart tab to prevent logo obstruction) */}
           <button
             onClick={() => onNavigate('cart')}
-            className="relative p-1.5 sm:p-2 text-darkbrown-800 hover:text-magizh-800 hover:bg-cream-200 rounded-full transition-colors shrink-0"
+            className="hidden sm:inline-flex relative p-1.5 sm:p-2 text-darkbrown-800 hover:text-magizh-800 hover:bg-cream-200 rounded-full transition-colors shrink-0"
             title="Shopping Cart"
           >
             <ShoppingBag className="w-5 h-5" />
             {cartCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 bg-b5-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
+              <span className="absolute -top-0.5 -right-0.5 bg-amber-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
                 {cartCount}
               </span>
             )}
           </button>
 
-          {/* Customer Profile / Account Button */}
+          {/* Customer Profile / Account Button (Compact avatar on mobile so logo is 100% unobstructed) */}
           {isLoggedIn ? (
             <div className="relative shrink-0">
               <button
                 type="button"
                 onClick={() => setShowProfileMenu((prev) => !prev)}
-                className={`flex items-center gap-1 sm:gap-1.5 p-1.5 sm:px-3 sm:py-1.5 rounded-full text-xs font-bold transition-all border cursor-pointer ${
+                className={`flex items-center gap-1 sm:gap-1.5 p-1 sm:px-3 sm:py-1.5 rounded-full text-xs font-bold transition-all border cursor-pointer ${
                   currentTab === 'account'
                     ? 'bg-magizh-800 text-white border-magizh-900 shadow-sm'
                     : 'bg-white hover:bg-cream-100 text-darkbrown-900 border-cream-300'
                 }`}
                 title={`Logged in as ${currentUser.name} - Click for Account Menu`}
               >
-                <div className="w-5 h-5 sm:w-5 sm:h-5 rounded-full bg-magizh-100 text-magizh-800 flex items-center justify-center text-[10px] font-extrabold shrink-0 border border-magizh-200">
+                <div className="w-6 h-6 sm:w-5 sm:h-5 rounded-full bg-magizh-100 text-magizh-800 flex items-center justify-center text-[11px] sm:text-[10px] font-extrabold shrink-0 border border-magizh-200">
                   {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'C'}
                 </div>
-                <span className="inline-block max-w-[80px] sm:max-w-[120px] truncate text-left text-xs font-bold">
+                <span className="hidden sm:inline-block max-w-[120px] truncate text-left text-xs font-bold">
                   {currentUser.name || 'Account'}
                 </span>
                 <ChevronDown className={`w-3 h-3 opacity-60 transition-transform ${showProfileMenu ? 'rotate-180' : ''}`} />
@@ -232,9 +248,13 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
                   <div className="px-4 py-2.5 border-b border-cream-200 bg-cream-50/70 rounded-t-2xl">
                     <p className="text-xs font-black text-darkbrown-900 truncate">{currentUser.name}</p>
                     <p className="text-[11px] text-gray-600 font-mono mt-0.5">{currentUser.mobile}</p>
-                    {currentUser.customerCode && (
-                      <span className="inline-block mt-1 text-[9px] font-mono font-bold bg-magizh-100 text-magizh-800 px-1.5 py-0.5 rounded">
-                        ID: {currentUser.customerCode}
+                    {canonicalMemberId ? (
+                      <span className="inline-block mt-1 text-[10px] font-mono font-black bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full">
+                        Member ID: {canonicalMemberId}
+                      </span>
+                    ) : (
+                      <span className="inline-block mt-1 text-[9px] font-bold bg-cream-200 text-darkbrown-700 px-1.5 py-0.5 rounded">
+                        Shopping Account
                       </span>
                     )}
                   </div>
@@ -309,8 +329,8 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
                       <Coins className="w-4 h-4 text-b5-600 shrink-0" />
                       <div className="flex items-center justify-between flex-1">
                         <span>MG Coin Wallet</span>
-                        <span className="text-[10px] font-black text-b5-700 bg-b5-50 px-1.5 py-0.5 rounded">
-                          {coinAccount.availableBalance}
+                        <span className="text-[10px] font-black text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-mono">
+                          {authoritativeCoinBalance.toLocaleString()}
                         </span>
                       </div>
                     </button>

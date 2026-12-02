@@ -48,8 +48,26 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
   onOpenAuth,
 }) => {
   const [currentUser, setCurrentUser] = useState<User>(StorageService.getCurrentUser());
+  const [mgStatus, setMgStatus] = useState<any | null>(() => StorageService.getCachedMgStatus());
+  const [copiedRefLink, setCopiedRefLink] = useState(false);
   const [addresses, setAddresses] = useState<Address[]>(currentUser.addresses || []);
   const [coinAccount, setCoinAccount] = useState(StorageService.getCoinAccount(currentUser.id));
+
+  const canonicalMemberId =
+    mgStatus?.isMgMember && mgStatus?.memberId
+      ? mgStatus.memberId
+      : /^MG\d{5}$/i.test((currentUser as any)?.memberId || '')
+        ? (currentUser as any).memberId
+        : /^MG\d{5}$/i.test(currentUser?.customerCode || '')
+          ? currentUser.customerCode
+          : null;
+  const canonicalReferralLink = canonicalMemberId
+    ? `${typeof window !== 'undefined' ? window.location.origin : ''}/join/${canonicalMemberId}`
+    : '';
+  const authoritativeCoinBalance =
+    mgStatus?.isMgMember && mgStatus?.wallets
+      ? Number(mgStatus.wallets.mgCoinBalance || 0)
+      : Number(coinAccount?.availableBalance || 0);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
@@ -124,16 +142,23 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
         setCoinAccount(StorageService.getCoinAccount(currentUser.id));
       }
     });
+    const unsubMg = subscribe('mgUnifiedStatusChanged', (st: any) => {
+      setMgStatus(st);
+    });
     return () => {
       unsub();
       unsubCoin();
+      unsubMg();
     };
   }, [currentUser.id]);
 
   // Fetch full customer profile from server if logged in
   useEffect(() => {
     if (currentUser.id && !currentUser.isGuest) {
-      fetch(`/api/customer/profile/${encodeURIComponent(currentUser.id)}`)
+      StorageService.syncUnifiedMemberProfile(currentUser.id).then((st) => {
+        if (st) setMgStatus(st);
+      });
+      fetch(`/api/customer/profile/${encodeURIComponent(currentUser.id)}?_t=${Date.now()}`, { cache: 'no-store' })
         .then((res) => res.json())
         .then((data) => {
           if (data.success && data.profile?.user) {
@@ -607,8 +632,24 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                 </span>
               ) : null}
             </div>
-            <p className="text-xs text-gray-500 font-mono mt-0.5">
-              Customer Code: <span className="font-bold text-darkbrown-900">{currentUser.customerCode || 'MAG-CUST'}</span>
+            <p className="text-xs text-gray-500 font-mono mt-0.5 flex flex-wrap items-center gap-2">
+              {canonicalMemberId ? (
+                <>
+                  <span>Member ID: <span className="font-black text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">{canonicalMemberId}</span></span>
+                  {mgStatus?.membershipStatus && (
+                    <span className="text-[10px] font-sans font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      {mgStatus.membershipStatus}
+                    </span>
+                  )}
+                  {mgStatus?.sponsorId && (
+                    <span className="text-[11px] font-sans text-gray-600">
+                      Sponsor: <strong className="font-mono text-darkbrown-900">{mgStatus.sponsorId}</strong>
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="text-gray-500 font-sans">Standard Magizh Shopping Account</span>
+              )}
             </p>
             <p className="text-xs text-gray-600 mt-0.5 flex flex-wrap items-center gap-2">
               <span>+91 {currentUser.mobile}</span>
@@ -906,31 +947,84 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
         </div>
       )}
 
-      {/* MG Coin Summary Card */}
-      <div className="bg-gradient-to-r from-amber-500/10 via-cream-100 to-amber-500/5 rounded-3xl border border-b5-200 p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-b5-500 to-b5-700 text-white flex items-center justify-center shadow-md shrink-0">
-            <Coins className="w-6 h-6" />
-          </div>
-          <div>
-            <h3 className="text-xs font-bold text-b5-800 uppercase tracking-wider">Your MG Coin Balance</h3>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl sm:text-3xl font-black text-b5-700">{coinAccount.availableBalance}</span>
-              <span className="text-xs font-bold text-darkbrown-700">Coins (Worth ₹{coinAccount.availableBalance})</span>
+      {/* Authoritative Unified Wallets Summary Card */}
+      <div className="bg-gradient-to-r from-amber-500/10 via-cream-100 to-emerald-500/10 rounded-3xl border border-amber-200 p-5 sm:p-6 shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-md shrink-0">
+              <Coins className="w-6 h-6" />
             </div>
-            <p className="text-[11px] text-gray-500 mt-0.5">
-              Total Earned: {coinAccount.totalEarned} &bull; Total Redeemed: {coinAccount.totalRedeemed}
-            </p>
+            <div>
+              <h3 className="text-xs font-bold text-amber-900 uppercase tracking-wider">Your Authoritative MG Coin Balance</h3>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl sm:text-3xl font-black text-amber-800 font-mono">{authoritativeCoinBalance.toLocaleString()}</span>
+                <span className="text-xs font-bold text-darkbrown-700">Coins (Worth ₹{authoritativeCoinBalance.toLocaleString()})</span>
+              </div>
+              <p className="text-[11px] text-gray-500 mt-0.5">
+                Total Earned: {coinAccount.totalEarned} &bull; Total Redeemed: {coinAccount.totalRedeemed}
+              </p>
+            </div>
           </div>
+
+          <button
+            onClick={onNavigateWallet}
+            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-all shadow-2xs self-start sm:self-center"
+          >
+            View Full Wallet
+          </button>
         </div>
 
-        <button
-          onClick={onNavigateWallet}
-          className="px-4 py-2 bg-b5-600 hover:bg-b5-700 text-white rounded-xl text-xs font-bold transition-all shadow-2xs self-start sm:self-center"
-        >
-          View Full Wallet
-        </button>
+        {mgStatus?.isMgMember && mgStatus?.wallets && (
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-3 border-t border-amber-200/70">
+            <div className="bg-emerald-600 text-white rounded-2xl p-3">
+              <span className="text-[10px] font-bold uppercase text-emerald-100 block">Shopping Cash</span>
+              <span className="text-sm sm:text-lg font-black font-mono">₹{Number(mgStatus.wallets.shoppingCashBalance || 0).toLocaleString()}</span>
+            </div>
+            <div className="bg-amber-600 text-white rounded-2xl p-3">
+              <span className="text-[10px] font-bold uppercase text-amber-100 block">MG Coin</span>
+              <span className="text-sm sm:text-lg font-black font-mono">{Number(mgStatus.wallets.mgCoinBalance || 0).toLocaleString()}</span>
+            </div>
+            <div className="bg-darkbrown-900 text-white rounded-2xl p-3">
+              <span className="text-[10px] font-bold uppercase text-amber-200 block">Withdrawal Cash</span>
+              <span className="text-sm sm:text-lg font-black font-mono">₹{Number(mgStatus.wallets.withdrawalCashBalance || 0).toLocaleString()}</span>
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* Canonical Common Referral Link Card (100% Identical to MG Membership Referral Link) */}
+      {canonicalMemberId && (
+        <div className="bg-white rounded-3xl border border-amber-300 p-4 sm:p-5 shadow-2xs space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Share2 className="w-4 h-4 text-amber-600" />
+              <h3 className="text-xs sm:text-sm font-black text-darkbrown-900">Your Canonical Referral Link</h3>
+            </div>
+            <span className="font-mono text-[11px] font-black bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
+              Code: {canonicalMemberId}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 bg-cream-50 border border-cream-300 rounded-xl p-2">
+            <input
+              type="text"
+              readOnly
+              value={canonicalReferralLink}
+              className="flex-1 bg-transparent text-xs font-mono font-bold text-darkbrown-900 outline-none truncate"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(canonicalReferralLink);
+                setCopiedRefLink(true);
+                setTimeout(() => setCopiedRefLink(false), 2000);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-darkbrown-900 hover:bg-black text-amber-300 text-xs font-black shrink-0"
+            >
+              {copiedRefLink ? 'Copied!' : 'Copy Link'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Quick Navigation Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -961,7 +1055,11 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
             <h3 className="text-sm font-extrabold text-darkbrown-900 group-hover:text-b5-700 transition-colors">
               Referral Rewards Program
             </h3>
-            <p className="text-xs text-gray-500">Share your referral link ({currentUser.referralCode || 'REF'}) to earn bonus MG coins</p>
+            <p className="text-xs text-gray-500">
+              {canonicalMemberId
+                ? `Share your referral link (${canonicalMemberId}) to earn referral income & MG coins`
+                : 'Join MG Membership to activate your canonical referral link & earn rewards'}
+            </p>
           </div>
           <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-b5-700 group-hover:translate-x-1 transition-all" />
         </div>

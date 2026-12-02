@@ -2,15 +2,24 @@ import React, { useState, useEffect } from 'react';
 import { Wallet, Coins, CreditCard, ArrowDownLeft, ArrowUpRight, Clock, RefreshCw, ShoppingBag, Send, AlertTriangle, CheckCircle2, X } from 'lucide-react';
 import { UserProfile, MemberWallet, WalletTransaction, IncomeDisplaySummary } from '../../types/mg';
 
+import { StorageService } from '../../services/storage';
+
 interface WalletsRewardsProps {
   user: UserProfile;
+  initialFilter?: 'ALL' | 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH';
 }
 
-export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user }) => {
+export const WalletsRewards: React.FC<WalletsRewardsProps> = ({ user, initialFilter = 'ALL' }) => {
   const [wallet, setWallet] = useState<MemberWallet | null>(null);
   const [incomeSummary, setIncomeSummary] = useState<IncomeDisplaySummary | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
-  const [activeWalletFilter, setActiveWalletFilter] = useState<'ALL' | 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH'>('ALL');
+  const [activeWalletFilter, setActiveWalletFilter] = useState<'ALL' | 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH'>(initialFilter);
+
+  useEffect(() => {
+    if (initialFilter) {
+      setActiveWalletFilter(initialFilter);
+    }
+  }, [initialFilter]);
   const [isLoading, setIsLoading] = useState(false);
 
   // Referral Income Withdrawal Modal State

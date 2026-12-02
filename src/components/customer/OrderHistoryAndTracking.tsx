@@ -339,14 +339,24 @@ export const OrderHistoryAndTracking: React.FC<OrderHistoryAndTrackingProps> = (
                             <span>Merchandise Subtotal:</span>
                             <span className="font-bold">₹{order.merchandiseSubtotal}</span>
                           </div>
+                          {(order as any).shoppingCashUsed > 0 && (
+                            <div className="flex justify-between text-emerald-700 font-bold">
+                              <span>Shopping Cash (Products Only):</span>
+                              <span>-₹{(order as any).shoppingCashUsed}</span>
+                            </div>
+                          )}
                           {order.coinsRedeemed > 0 && (
-                            <div className="flex justify-between text-b5-700 font-bold">
+                            <div className="flex justify-between text-amber-700 font-bold">
                               <span>MG Coins Discount:</span>
                               <span>-₹{order.coinsRedeemed}</span>
                             </div>
                           )}
+                          <div className="flex justify-between">
+                            <span>Delivery Charge (Separate):</span>
+                            <span className="font-bold">{order.deliveryCharge > 0 ? `₹${order.deliveryCharge}` : 'FREE'}</span>
+                          </div>
                           <div className="flex justify-between text-darkbrown-900 font-black pt-1 border-t border-cream-300">
-                            <span>Paid via {order.paymentMethod}:</span>
+                            <span>Final Payable ({order.paymentMethod}):</span>
                             <span className="text-magizh-900">₹{order.finalPayableAmount}</span>
                           </div>
                         </div>

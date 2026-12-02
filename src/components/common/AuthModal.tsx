@@ -41,14 +41,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [sponsorCode, setSponsorCode] = useState(() => {
     if (typeof window !== 'undefined') {
-      return sessionStorage.getItem('pending_sponsor_code') || '';
+      return sessionStorage.getItem('magizh_pending_sponsor') || sessionStorage.getItem('pending_sponsor_code') || '';
     }
     return '';
   });
   const [sponsorInfo, setSponsorInfo] = useState<{ name: string; memberId: string } | null>(null);
   const [isSponsorLocked, setIsSponsorLocked] = useState(() => {
     if (typeof window !== 'undefined') {
-      return !!sessionStorage.getItem('pending_sponsor_code');
+      return Boolean(sessionStorage.getItem('magizh_pending_sponsor') || sessionStorage.getItem('pending_sponsor_code'));
     }
     return false;
   });
@@ -57,7 +57,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Check pending sponsor referral from URL on open
   useEffect(() => {
     if (isOpen && typeof window !== 'undefined') {
-      const code = sessionStorage.getItem('pending_sponsor_code');
+      const code = sessionStorage.getItem('magizh_pending_sponsor') || sessionStorage.getItem('pending_sponsor_code');
       if (code) {
         setSponsorCode(code);
         setIsSponsorLocked(true);
@@ -156,6 +156,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (res.ok && data.user) {
         try { sessionStorage.setItem('magizh_intro_shown', 'true'); } catch {}
         StorageService.setCurrentUser(data.user);
+        StorageService.syncUnifiedMemberProfile(data.user.id);
         onSuccess(data.user);
         onClose();
         setLoading(false);

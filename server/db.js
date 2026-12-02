@@ -907,7 +907,7 @@ export const dbService = {
 
   createUser(userData) {
     const memberId = userData.memberId || (userData.customerCode ? 'MC' + String(userData.customerCode).replace(/\D/g, '') : `MC${userData.id}`);
-    const b5MemberId = userData.b5MemberId || (userData.customerCode ? 'B5-' + String(userData.customerCode).replace(/\D/g, '') : `B5-${userData.id}`);
+    const b5MemberId = '';
 
     db.run(
       `INSERT INTO users (
@@ -1504,7 +1504,13 @@ export const dbService = {
     const coinDiscountAmount = Number(order.coinDiscountAmount || 0);
     const deliveryCharge = Number(order.deliveryCharge || 0);
     const taxAmount = Number(order.taxAmount || 0);
-    const finalPayableAmount = Number(order.finalPayableAmount || order.totalAmount || (merchandiseSubtotal - couponDiscount - coinDiscountAmount + deliveryCharge));
+    const shoppingCashUsed = Number(order.shoppingCashUsed || order.shopping_cash_used || 0);
+    const finalPayableAmount =
+      order.finalPayableAmount !== undefined && order.finalPayableAmount !== null
+        ? Number(order.finalPayableAmount)
+        : order.totalAmount !== undefined && order.totalAmount !== null
+          ? Number(order.totalAmount)
+          : Math.max(0, merchandiseSubtotal - couponDiscount - coinDiscountAmount - shoppingCashUsed + deliveryCharge);
     const paymentMethod = order.paymentMethod || 'UPI';
     const paymentStatus = order.paymentStatus || 'Pending Payment';
     const orderStatus = order.orderStatus || 'Pending Payment';
@@ -1518,8 +1524,6 @@ export const dbService = {
     const productCoinRedemptionsJson = JSON.stringify(order.productCoinRedemptions || []);
     const createdAt = order.createdAt || new Date().toISOString();
     const updatedAt = order.updatedAt || new Date().toISOString();
-
-    const shoppingCashUsed = Number(order.shoppingCashUsed || order.shopping_cash_used || 0);
 
     db.run(
       `INSERT INTO orders (id, order_number, customer_id, customer_name, customer_phone, shipping_address_json, merchandise_subtotal, coupon_code, coupon_discount, eligible_merchandise_amount, coins_redeemed, coin_discount_amount, delivery_charge, tax_amount, final_payable_amount, payment_method, payment_status, order_status, reward_coins_earned, reward_coins_credited, partner_id, items_json, timeline_json, payment_utr, upi_transaction_ref, product_coin_redemptions_json, shopping_cash_used, created_at, updated_at)

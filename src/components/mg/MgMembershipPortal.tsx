@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Share2
 } from 'lucide-react';
+import { StorageService } from '../../services/storage';
 import { User as ShoppingUser } from '../../types';
 import { UserProfile as MgMemberProfile, IncomeDisplaySummary } from '../../types/mg';
 import { MembershipActivation } from './MgMembershipActivation';
@@ -26,24 +27,43 @@ import { MgLevelTracking } from './MgLevelTracking';
 interface MgMembershipPortalProps {
   shoppingUser: ShoppingUser;
   initialSponsorCode?: string;
+  initialSubTab?: 'membership' | 'wallets' | 'leveltracking';
+  initialWalletFilter?: 'ALL' | 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH';
   onNavigateShopping: () => void;
 }
 
 export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
   shoppingUser,
   initialSponsorCode = '',
+  initialSubTab = 'membership',
+  initialWalletFilter = 'ALL',
   onNavigateShopping
 }) => {
   const [mgMember, setMgMember] = useState<MgMemberProfile | null>(null);
   const [incomeSummary, setIncomeSummary] = useState<IncomeDisplaySummary | null>(null);
   const [isLoadingBridge, setIsLoadingBridge] = useState(true);
-  const [activeTab, setActiveTab] = useState<'membership' | 'wallets' | 'leveltracking'>('membership');
+  const [activeTab, setActiveTab] = useState<'membership' | 'wallets' | 'leveltracking'>(initialSubTab);
 
-  // Join MG Membership onboarding state (for existing Shopping customers not yet enrolled)
+  useEffect(() => {
+    if (initialSubTab) {
+      setActiveTab(initialSubTab);
+    }
+  }, [initialSubTab, initialWalletFilter]);
+
+  // Join MG Membership onboarding state (pre-filled from authenticated Shopping User — NO second password!)
+  const [joinName, setJoinName] = useState(shoppingUser.name || '');
+  const [joinEmail, setJoinEmail] = useState(shoppingUser.email || '');
+  const [joinPhone, setJoinPhone] = useState(shoppingUser.mobile || '');
   const [sponsorInput, setSponsorInput] = useState(initialSponsorCode || '');
   const [sponsorValidation, setSponsorValidation] = useState<{ valid: boolean; name?: string; error?: string } | null>(null);
   const [isJoining, setIsJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (shoppingUser.name && !joinName) setJoinName(shoppingUser.name);
+    if (shoppingUser.email && !joinEmail) setJoinEmail(shoppingUser.email);
+    if (shoppingUser.mobile && !joinPhone) setJoinPhone(shoppingUser.mobile);
+  }, [shoppingUser.id, shoppingUser.name, shoppingUser.email, shoppingUser.mobile]);
 
   // Edit Profile & Dual Bank Accounts Modal
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
@@ -161,30 +181,50 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
 
   const handleJoinMembership = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsJoining(true);
     setJoinError(null);
+
+    const cleanName = (joinName || shoppingUser.name || '').trim();
+    const cleanEmail = (joinEmail || shoppingUser.email || '').trim().toLowerCase();
+    const cleanPhone = (joinPhone || shoppingUser.mobile || '').trim().replace(/\D/g, '');
+
+    if (cleanName.length < 2) {
+      setJoinError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setJoinError('Please enter a valid email address.');
+      return;
+    }
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      setJoinError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    setIsJoining(true);
     try {
       const res = await fetch('/api/mg/bridge/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           shoppingUserId: shoppingUser.id,
-          name: shoppingUser.name,
-          email: shoppingUser.email,
-          phone: shoppingUser.mobile,
+          name: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone,
           sponsorId: sponsorInput.trim().toUpperCase() || undefined
         })
       });
       const data = await res.json();
-      if (data.success && data.member) {
+      if (res.ok && data.success && data.member) {
         setMgMember(data.member);
         if (data.incomeSummary) setIncomeSummary(data.incomeSummary);
         syncEditFields(data.member);
+        StorageService.syncUnifiedMemberProfile(shoppingUser.id);
         try {
           sessionStorage.removeItem('magizh_pending_sponsor');
+          sessionStorage.removeItem('pending_sponsor_code');
         } catch (_) {}
       } else {
-        setJoinError(data.error || 'Could not initialize MG Membership profile.');
+        setJoinError(data.error || 'Could not create MG Membership profile. Please check your details and try again.');
       }
     } catch (err: any) {
       setJoinError(err.message || 'Network error while joining MG Membership.');
@@ -284,16 +324,47 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
           </div>
 
           <form onSubmit={handleJoinMembership} className="p-6 sm:p-8 space-y-5 text-xs">
-            {/* Verified Shopping Account Info (Read-Only — Zero Duplicate Login) */}
-            <div className="bg-cream-50 p-4 rounded-2xl border border-cream-200 space-y-2">
+            {/* Verified Shopping Account Info (Pre-filled & Editable if missing — Zero Second Password!) */}
+            <div className="bg-cream-50 p-4 rounded-2xl border border-cream-200 space-y-3">
               <div className="flex items-center gap-1.5 text-[11px] font-black text-magizh-900 uppercase">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>Linked Magizh Shopping Customer Account</span>
+                <span>Linked Magizh Shopping Customer Account (No Second Password)</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-darkbrown-900">
-                <div><span className="text-gray-500">Full Name:</span> <strong>{shoppingUser.name}</strong></div>
-                <div><span className="text-gray-500">Mobile:</span> <strong className="font-mono">{shoppingUser.mobile}</strong></div>
-                <div className="sm:col-span-2"><span className="text-gray-500">Email:</span> <strong>{shoppingUser.email}</strong></div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-darkbrown-900">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={joinName}
+                    onChange={(e) => setJoinName(e.target.value)}
+                    placeholder="Enter your full name"
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 mb-1">Mobile Number (10 digits) *</label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={10}
+                    value={joinPhone}
+                    onChange={(e) => setJoinPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    placeholder="10-digit mobile"
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white font-mono font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-gray-600 mb-1">Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    value={joinEmail}
+                    onChange={(e) => setJoinEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full px-3 py-2 rounded-xl border border-cream-300 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
               </div>
             </div>
 
@@ -495,7 +566,7 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
       )}
 
       {/* SUB-TAB 2: SEPARATE 3-WALLET LEDGERS + TOTAL INCOME DISPLAY + WITHDRAWAL */}
-      {activeTab === 'wallets' && <WalletsRewards user={mgMember} />}
+      {activeTab === 'wallets' && <WalletsRewards user={mgMember} initialFilter={initialWalletFilter} />}
 
       {/* SUB-TAB 3: MG LEVEL TRACKING (L1-L7, OPTION A / OPTION B) */}
       {activeTab === 'leveltracking' && <MgLevelTracking user={mgMember} />}

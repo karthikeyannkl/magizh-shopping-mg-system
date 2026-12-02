@@ -54,29 +54,106 @@ export const membershipService = {
     if (!db) return null;
 
     const cleanUid = (shoppingUserId || '').trim();
-    if (cleanUid) {
-      const res = db.exec('SELECT member_id FROM mg_members WHERE shopping_user_id = ?', [cleanUid]);
-      if (res[0] && res[0].values[0]) {
-        return this.getUserProfile(res[0].values[0][0]);
-      }
+    if (!cleanUid || cleanUid.toLowerCase() === 'cust-guest' || cleanUid.toLowerCase() === 'guest') {
+      return null;
+    }
+
+    const res = db.exec('SELECT member_id FROM mg_members WHERE shopping_user_id = ?', [cleanUid]);
+    if (res[0] && res[0].values[0]) {
+      return this.getUserProfile(res[0].values[0][0]);
     }
 
     // Check if an existing MG profile matches by email or phone (links cleanly without duplicating!)
     if (fallbackEmail) {
       const eRes = db.exec('SELECT member_id, shopping_user_id FROM mg_members WHERE LOWER(email) = ?', [fallbackEmail.trim().toLowerCase()]);
       if (eRes[0] && eRes[0].values[0]) {
-        const [memId] = eRes[0].values[0];
+        const [memId, existingUid] = eRes[0].values[0];
+        if (!existingUid) {
+          try {
+            db.run('UPDATE mg_members SET shopping_user_id = ?, updated_at = ? WHERE member_id = ?', [cleanUid, new Date().toISOString(), memId]);
+            persistDatabase();
+          } catch (_) {}
+        }
         return this.getUserProfile(memId);
       }
     }
     if (fallbackPhone) {
       const pRes = db.exec('SELECT member_id, shopping_user_id FROM mg_members WHERE phone = ?', [fallbackPhone.trim()]);
       if (pRes[0] && pRes[0].values[0]) {
-        const [memId] = pRes[0].values[0];
+        const [memId, existingUid] = pRes[0].values[0];
+        if (!existingUid) {
+          try {
+            db.run('UPDATE mg_members SET shopping_user_id = ?, updated_at = ? WHERE member_id = ?', [cleanUid, new Date().toISOString(), memId]);
+            persistDatabase();
+          } catch (_) {}
+        }
         return this.getUserProfile(memId);
       }
     }
     return null;
+  },
+
+  // 0b. Bidirectional Non-Destructive Profile Sync (Shopping Profile <-> MG Member Profile)
+  //     Never overwrites valid existing data with empty/null fields!
+  syncProfileAcrossShoppingAndMg(identifier, updates = {}) {
+    const db = getDb();
+    if (!db || !identifier) return { synced: false };
+
+    const cleanId = String(identifier).trim();
+    const nowIso = new Date().toISOString();
+
+    const cleanName = typeof updates.name === 'string' && updates.name.trim().length >= 2 ? updates.name.trim() : null;
+    const cleanEmail = typeof updates.email === 'string' && updates.email.trim().includes('@') ? updates.email.trim().toLowerCase() : null;
+    const cleanPhone = typeof updates.phone === 'string' && updates.phone.trim().length >= 10 ? updates.phone.trim() : null;
+
+    // Resolve both shopping_user_id and member_id
+    const memRes = db.exec(
+      'SELECT member_id, shopping_user_id FROM mg_members WHERE shopping_user_id = ? OR UPPER(member_id) = ? LIMIT 1',
+      [cleanId, cleanId.toUpperCase()]
+    );
+    const memberId = memRes[0]?.values[0]?.[0] || null;
+    const shoppingUserId = memRes[0]?.values[0]?.[1] || (memberId ? null : cleanId);
+
+    // 1. Update mg_members (non-empty fields only)
+    if (memberId) {
+      const addr = updates.address || {};
+      const l1 = typeof addr.line1 === 'string' && addr.line1.trim() ? addr.line1.trim() : null;
+      const l2 = typeof addr.line2 === 'string' && addr.line2.trim() ? addr.line2.trim() : null;
+      const city = typeof addr.city === 'string' && addr.city.trim() ? addr.city.trim() : null;
+      const state = typeof addr.state === 'string' && addr.state.trim() ? addr.state.trim() : null;
+      const pin = typeof addr.pincode === 'string' && addr.pincode.trim() ? addr.pincode.trim() : null;
+
+      db.run(`
+        UPDATE mg_members SET
+          name = COALESCE(?, name),
+          email = COALESCE(?, email),
+          phone = COALESCE(?, phone),
+          address_line1 = COALESCE(?, address_line1),
+          address_line2 = COALESCE(?, address_line2),
+          city = COALESCE(?, city),
+          state = COALESCE(?, state),
+          pincode = COALESCE(?, pincode),
+          updated_at = ?
+        WHERE UPPER(member_id) = ?
+      `, [cleanName, cleanEmail, cleanPhone, l1, l2, city, state, pin, nowIso, memberId.toUpperCase()]);
+    }
+
+    // 2. Update Shopping users table (non-empty fields only)
+    if (shoppingUserId) {
+      try {
+        db.run(`
+          UPDATE users SET
+            name = COALESCE(?, name),
+            email = COALESCE(?, email),
+            mobile = COALESCE(?, mobile),
+            updated_at = ?
+          WHERE id = ?
+        `, [cleanName, cleanEmail, cleanPhone, nowIso, shoppingUserId]);
+      } catch (_) {}
+    }
+
+    persistDatabase();
+    return { synced: true, memberId, shoppingUserId };
   },
 
   // 1. Join MG Membership from Existing Authenticated Shopping User (NO second password, prevents duplicates)
@@ -85,24 +162,29 @@ export const membershipService = {
     if (!db) throw new Error('Database not initialized');
 
     const cleanUid = (shoppingUserId || '').trim();
-    if (!cleanUid) {
-      throw new Error('Authenticated Shopping User ID is required to join MG Membership.');
+    if (!cleanUid || cleanUid.toLowerCase() === 'cust-guest' || cleanUid.toLowerCase() === 'guest') {
+      throw new Error('Authenticated Shopping User session is required to join MG Membership. Please sign in first.');
     }
 
     // Prevent duplicate membership registration for the same Shopping User
     const existingByUid = db.exec('SELECT member_id FROM mg_members WHERE shopping_user_id = ?', [cleanUid]);
     if (existingByUid[0] && existingByUid[0].values[0]) {
+      const existingMemberId = existingByUid[0].values[0][0];
+      try {
+        db.run('UPDATE users SET customer_code = ?, referral_code = ? WHERE id = ?', [existingMemberId, existingMemberId, cleanUid]);
+        persistDatabase();
+      } catch (_) {}
       return {
         alreadyRegistered: true,
         duplicatePrevented: true,
-        member: this.getUserProfile(existingByUid[0].values[0][0])
+        member: this.getUserProfile(existingMemberId)
       };
     }
 
     // Load authoritative Shopping User from Project A's users table if present
     let resolvedName = (name || '').trim();
     let resolvedEmail = (email || '').trim().toLowerCase();
-    let resolvedPhone = (phone || '').trim();
+    let resolvedPhone = (phone || '').trim().replace(/\D/g, '');
     let shoppingRefBy = null;
 
     const shopUserRes = db.exec('SELECT id, name, email, mobile, referred_by FROM users WHERE id = ?', [cleanUid]);
@@ -110,22 +192,58 @@ export const membershipService = {
       const [, sName, sEmail, sMobile, sRefBy] = shopUserRes[0].values[0];
       if (!resolvedName) resolvedName = (sName || '').trim();
       if (!resolvedEmail) resolvedEmail = (sEmail || '').trim().toLowerCase();
-      if (!resolvedPhone) resolvedPhone = (sMobile || '').trim();
+      if (!resolvedPhone) resolvedPhone = (sMobile || '').trim().replace(/\D/g, '');
       shoppingRefBy = sRefBy || null;
     }
 
-    if (!resolvedName || !resolvedEmail || !resolvedPhone) {
-      throw new Error('Name, email, and phone are required to initialize MG Membership.');
+    if (!resolvedName || resolvedName.length < 2) {
+      throw new Error('Please provide your full name (minimum 2 characters) to complete MG Membership registration.');
+    }
+    if (!resolvedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resolvedEmail)) {
+      throw new Error('Please provide a valid email address to complete MG Membership registration.');
+    }
+    if (!resolvedPhone || !/^\d{10}$/.test(resolvedPhone)) {
+      throw new Error('Please provide a valid 10-digit mobile number to complete MG Membership registration.');
     }
 
-    // Prevent duplicate MG member profile by email or phone
-    const dupEmail = db.exec('SELECT member_id FROM mg_members WHERE LOWER(email) = ?', [resolvedEmail]);
+    // Check existing MG member profile by email or phone:
+    // If unbound (no shopping_user_id), link cleanly to this Shopping User without creating duplicate!
+    // If already bound to a different Shopping User, block duplicate with clear error!
+    const dupEmail = db.exec('SELECT member_id, shopping_user_id FROM mg_members WHERE LOWER(email) = ?', [resolvedEmail]);
     if (dupEmail[0] && dupEmail[0].values[0]) {
-      throw new Error(`An MG Membership profile (${dupEmail[0].values[0][0]}) already exists for email ${resolvedEmail}. Duplicate membership registration is blocked.`);
+      const [existingMemId, existingBoundUid] = dupEmail[0].values[0];
+      if (!existingBoundUid || existingBoundUid === cleanUid) {
+        const nowLink = new Date().toISOString();
+        db.run('UPDATE mg_members SET shopping_user_id = ?, updated_at = ? WHERE member_id = ?', [cleanUid, nowLink, existingMemId]);
+        try {
+          db.run('UPDATE users SET customer_code = ?, referral_code = ? WHERE id = ?', [existingMemId, existingMemId, cleanUid]);
+        } catch (_) {}
+        persistDatabase();
+        return {
+          alreadyRegistered: true,
+          duplicatePrevented: true,
+          member: this.getUserProfile(existingMemId)
+        };
+      }
+      throw new Error(`An MG Membership profile (${existingMemId}) is already linked to another account with email ${resolvedEmail}.`);
     }
-    const dupPhone = db.exec('SELECT member_id FROM mg_members WHERE phone = ?', [resolvedPhone]);
+    const dupPhone = db.exec('SELECT member_id, shopping_user_id FROM mg_members WHERE phone = ?', [resolvedPhone]);
     if (dupPhone[0] && dupPhone[0].values[0]) {
-      throw new Error(`An MG Membership profile (${dupPhone[0].values[0][0]}) already exists for mobile ${resolvedPhone}. Duplicate membership registration is blocked.`);
+      const [existingMemId, existingBoundUid] = dupPhone[0].values[0];
+      if (!existingBoundUid || existingBoundUid === cleanUid) {
+        const nowLink = new Date().toISOString();
+        db.run('UPDATE mg_members SET shopping_user_id = ?, updated_at = ? WHERE member_id = ?', [cleanUid, nowLink, existingMemId]);
+        try {
+          db.run('UPDATE users SET customer_code = ?, referral_code = ? WHERE id = ?', [existingMemId, existingMemId, cleanUid]);
+        } catch (_) {}
+        persistDatabase();
+        return {
+          alreadyRegistered: true,
+          duplicatePrevented: true,
+          member: this.getUserProfile(existingMemId)
+        };
+      }
+      throw new Error(`An MG Membership profile (${existingMemId}) is already linked to another account with mobile ${resolvedPhone}.`);
     }
 
     // Validate sponsor (prefer explicit sponsorId, fallback to Shopping referred_by)
@@ -135,10 +253,12 @@ export const membershipService = {
       const vResult = referralService.validateSponsor(candidateSponsor);
       if (vResult.valid) {
         verifiedSponsorId = vResult.sponsor.member_id;
+      } else if (sponsorId && sponsorId.trim()) {
+        throw new Error(`Invalid Sponsor MG Member ID "${sponsorId.trim().toUpperCase()}". Please verify the code or leave it blank.`);
       }
     }
 
-    // Generate secure non-sequential random MG Member ID (e.g. MG09865)
+    // Generate secure non-sequential random MG Member ID (MG + exactly 5 digits, e.g. MG41477)
     const memberId = referralService.generateNextMemberId();
     const mgRecordId = `mg_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
     const nowIso = new Date().toISOString();
@@ -166,6 +286,20 @@ export const membershipService = {
         withdrawal_cash_balance, lifetime_earnings, updated_at
       ) VALUES (?, ?, 0.0, 0.0, 0.0, 0.0, ?)
     `, [mgRecordId, memberId, nowIso]);
+
+    // Sync canonical MG Member ID & any newly completed profile fields back to Shopping users table
+    try {
+      db.run(`
+        UPDATE users SET
+          name = COALESCE(NULLIF(?, ''), name),
+          email = COALESCE(NULLIF(?, ''), email),
+          mobile = COALESCE(NULLIF(?, ''), mobile),
+          customer_code = ?,
+          referral_code = ?,
+          updated_at = ?
+        WHERE id = ?
+      `, [resolvedName, resolvedEmail, resolvedPhone, memberId, memberId, nowIso, cleanUid]);
+    } catch (_) {}
 
     persistDatabase();
 

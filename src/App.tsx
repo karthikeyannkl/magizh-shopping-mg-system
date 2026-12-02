@@ -98,19 +98,27 @@ export default function App() {
       const m = window.location.pathname.match(/^\/join\/([A-Za-z0-9_-]+)/i);
       if (m && m[1]) {
         const code = m[1].toUpperCase();
-        try { sessionStorage.setItem('magizh_pending_sponsor', code); } catch (_) {}
+        try {
+          sessionStorage.setItem('magizh_pending_sponsor', code);
+          sessionStorage.setItem('pending_sponsor_code', code);
+        } catch (_) {}
         return code;
       }
-      try { return sessionStorage.getItem('magizh_pending_sponsor') || ''; } catch (_) {}
+      try { return sessionStorage.getItem('magizh_pending_sponsor') || sessionStorage.getItem('pending_sponsor_code') || ''; } catch (_) {}
     }
     return '';
   });
+  const [pendingWalletFocus, setPendingWalletFocus] = useState<'ALL' | 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH' | null>(null);
   const [cartCount, setCartCount] = useState(
     StorageService.getCart().reduce((acc, it) => acc + it.quantity, 0)
   );
-  const [coinBalance, setCoinBalance] = useState(
-    StorageService.getCoinAccount(currentUser.id).availableBalance
-  );
+  const [coinBalance, setCoinBalance] = useState(() => {
+    const cachedMg = StorageService.getCachedMgStatus();
+    if (cachedMg?.isMgMember && cachedMg?.wallets) {
+      return Number(cachedMg.wallets.mgCoinBalance || 0);
+    }
+    return StorageService.getCoinAccount(currentUser.id).availableBalance;
+  });
 
   // Royal Celebration Modal State
   const [globalCelebration, setGlobalCelebration] = useState<CelebrationData | null>(null);
@@ -207,23 +215,46 @@ export default function App() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [currentTab]);
 
-  // Sync storage subscriptions
+  // Sync storage subscriptions (listen to currentUserChanged, customerUserChanged & authoritative mgUnifiedStatusChanged)
   useEffect(() => {
-    const unsubUser = subscribe('currentUserChanged', (u: User) => {
-      setCurrentUser(u);
-      setCoinBalance(StorageService.getCoinAccount(u.id).availableBalance);
-    });
+    if (currentUser?.id && !currentUser.isGuest && currentUser.id !== 'cust-guest') {
+      StorageService.syncUnifiedMemberProfile(currentUser.id);
+    }
+    const handleUserSync = (u: User) => {
+      const resolved = (u && u.id && !u.isGuest && u.id !== 'cust-guest') ? u : StorageService.getCurrentUser();
+      setCurrentUser(resolved);
+      const cachedMg = StorageService.getCachedMgStatus();
+      if (cachedMg?.isMgMember && cachedMg?.wallets && cachedMg.shoppingUserId === resolved.id) {
+        setCoinBalance(Number(cachedMg.wallets.mgCoinBalance || 0));
+      } else {
+        setCoinBalance(StorageService.getCoinAccount(resolved.id).availableBalance);
+      }
+    };
+    const unsubUser = subscribe('currentUserChanged', handleUserSync);
+    const unsubCust = subscribe('customerUserChanged', handleUserSync);
     const unsubCart = subscribe('cartChanged', (c) => {
       setCartCount(c.reduce((acc: number, it: any) => acc + it.quantity, 0));
     });
     const unsubCoin = subscribe('coinAccountChanged', () => {
-      setCoinBalance(StorageService.getCoinAccount(currentUser.id).availableBalance);
+      const cachedMg = StorageService.getCachedMgStatus();
+      if (cachedMg?.isMgMember && cachedMg?.wallets) {
+        setCoinBalance(Number(cachedMg.wallets.mgCoinBalance || 0));
+      } else {
+        setCoinBalance(StorageService.getCoinAccount(StorageService.getCurrentUser().id).availableBalance);
+      }
+    });
+    const unsubMg = subscribe('mgUnifiedStatusChanged', (st: any) => {
+      if (st?.isMgMember && st?.wallets) {
+        setCoinBalance(Number(st.wallets.mgCoinBalance || 0));
+      }
     });
 
     return () => {
       unsubUser();
+      unsubCust();
       unsubCart();
       unsubCoin();
+      unsubMg();
     };
   }, [currentUser.id]);
 
@@ -258,6 +289,9 @@ export default function App() {
   };
 
   const handleOrderSuccess = (order: Order) => {
+    if (currentUser?.id && !currentUser.isGuest) {
+      StorageService.syncUnifiedMemberProfile(currentUser.id);
+    }
     navigateTo('orders');
   };
 
@@ -360,8 +394,16 @@ export default function App() {
           />
         );
       case 'membership':
-      case 'user':
-        if (!StorageService.isAuthenticated()) {
+      case 'user': {
+        // Use existing authenticated MAGIZH SHOPPING session directly — NEVER ask for a second password!
+        const activeShoppingUser =
+          currentUser && currentUser.id && !currentUser.isGuest && currentUser.id !== 'cust-guest'
+            ? currentUser
+            : StorageService.getCurrentUser();
+        const isLoggedIn = Boolean(
+          activeShoppingUser && activeShoppingUser.id && !activeShoppingUser.isGuest && activeShoppingUser.id !== 'cust-guest'
+        );
+        if (!isLoggedIn) {
           return (
             <div className="max-w-md mx-auto my-12 p-6 sm:p-8 bg-white rounded-3xl border border-cream-300 text-center space-y-4 shadow-xl">
               <div className="w-16 h-16 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto shadow-inner">
@@ -374,7 +416,7 @@ export default function App() {
                 </div>
               )}
               <p className="text-xs text-gray-600">
-                Sign in with your Magizh Shopping account (single unified login) to access MG Membership, Referrals, Wallets, Withdrawals &amp; Level Tracking.
+                Sign in once with your Magizh Shopping account to directly access MG Membership, Referrals, Wallets, Withdrawals &amp; Level Tracking.
               </p>
               <button
                 type="button"
@@ -388,11 +430,17 @@ export default function App() {
         }
         return (
           <MgMembershipPortal
-            shoppingUser={currentUser}
+            shoppingUser={activeShoppingUser}
             initialSponsorCode={pendingSponsorCode}
-            onNavigateShopping={() => navigateTo('home')}
+            initialSubTab={pendingWalletFocus ? 'wallets' : 'membership'}
+            initialWalletFilter={pendingWalletFocus || 'ALL'}
+            onNavigateShopping={() => {
+              setPendingWalletFocus(null);
+              navigateTo('home');
+            }}
           />
         );
+      }
       case 'account':
         return (
           <CustomerAccount
@@ -431,7 +479,19 @@ export default function App() {
             onAddToCart={handleAddToCart}
             onBuyNow={handleBuyNow}
             onNavigateCategory={() => navigateTo('home')}
-            onNavigateTab={(tab) => navigateTo(tab)}
+            onNavigateTab={(tab) => {
+              setPendingWalletFocus(null);
+              navigateTo(tab);
+            }}
+            onOpenWalletCard={(walletType) => {
+              if (!StorageService.isAuthenticated()) {
+                setAuthModalOpen(true);
+              } else {
+                setPendingWalletFocus(walletType);
+                navigateTo('membership');
+              }
+            }}
+            onOpenAuth={() => setAuthModalOpen(true)}
             onNavigatePartnerShops={() => {
               if (!StorageService.isAuthenticated()) {
                 setAuthModalOpen(true);
@@ -516,19 +576,13 @@ export default function App() {
         }}
         onSuccess={(u) => {
           setCurrentUser(u);
-          setCoinBalance(StorageService.getCoinAccount(u.id).availableBalance);
-          fetch(`/api/customer/profile/${encodeURIComponent(u.id)}`)
-            .then((r) => r.json())
-            .then((d) => {
-              if (d.success && d.profile?.coinAccount) {
-                StorageService.saveCoinAccount(d.profile.coinAccount);
-                setCoinBalance(d.profile.coinAccount.availableBalance);
-                if (d.profile?.recentTransactions) {
-                  StorageService.setCoinTransactions(d.profile.recentTransactions);
-                }
-              }
-            })
-            .catch(() => {});
+          StorageService.syncUnifiedMemberProfile(u.id).then((st) => {
+            if (st?.isMgMember && st?.wallets) {
+              setCoinBalance(Number(st.wallets.mgCoinBalance || 0));
+            } else {
+              setCoinBalance(StorageService.getCoinAccount(u.id).availableBalance);
+            }
+          });
           if (returnToCheckoutAfterLogin) {
             setReturnToCheckoutAfterLogin(false);
             navigateTo('checkout');
@@ -536,12 +590,15 @@ export default function App() {
         }}
         onRegistrationSuccess={(registeredUser) => {
           setCurrentUser(registeredUser);
+          StorageService.syncUnifiedMemberProfile(registeredUser.id);
           const currentBal = StorageService.getCoinAccount(registeredUser.id).availableBalance;
           setCoinBalance(currentBal);
           setGlobalCelebration({
             type: 'registration_success',
             customerName: registeredUser.name,
-            customerCode: registeredUser.customerCode || 'MAG-CUST',
+            customerCode: /^MG\d{5}$/i.test((registeredUser as any)?.memberId || '')
+              ? (registeredUser as any).memberId
+              : undefined,
             coinsCredited: 0,
             newBalance: currentBal,
           });
