@@ -1,40 +1,60 @@
 import React from 'react';
 import {
   LayoutDashboard,
-  Crown,
-  Users,
-  TrendingUp,
-  CreditCard,
+  ShoppingBag,
+  Package,
   Layers,
-  Share2,
-  PieChart,
+  Image,
+  Users,
   Coins,
-  History,
+  CreditCard,
+  Building2,
+  Receipt,
+  Boxes,
+  BarChart3,
   Settings,
+  Database,
   X,
-  ShieldCheck
+  ChevronRight,
+  ShieldAlert,
+  Tag,
+  Crown,
+  TrendingUp,
 } from 'lucide-react';
 
 export type AdminTab =
   | 'dashboard'
-  | 'approvals'
-  | 'members'
+  | 'orders'
+  | 'membership'
   | 'leveltracking'
-  | 'payouts'
-  | 'levels'
-  | 'referrals'
-  | 'solvency'
-  | 'wallets'
-  | 'audit'
-  | 'settings';
+  | 'products'
+  | 'categories'
+  | 'gallery'
+  | 'banners'
+  | 'customers'
+  | 'coins'
+  | 'payments'
+  | 'partners'
+  | 'inventory'
+  | 'reports'
+  | 'settings'
+  | 'database';
 
 interface AdminSidebarProps {
   activeTab: AdminTab;
   onSelectTab: (tab: AdminTab) => void;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
-  pendingApprovalsCount?: number;
-  pendingPayoutsCount?: number;
+  badges?: {
+    newOrders?: number;
+    pendingMemberships?: number;
+    pendingCoins?: number;
+    pendingPartners?: number;
+    pendingBills?: number;
+    lowStock?: number;
+    totalProducts?: number;
+    totalImages?: number;
+  };
 }
 
 export const AdminSidebar: React.FC<AdminSidebarProps> = ({
@@ -42,81 +62,114 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   onSelectTab,
   isOpenMobile,
   onCloseMobile,
-  pendingApprovalsCount = 0,
-  pendingPayoutsCount = 0
+  badges = {},
 }) => {
   const menuItems = [
     {
       id: 'dashboard' as AdminTab,
-      label: 'Dashboard Overview',
+      label: 'Dashboard',
       icon: LayoutDashboard,
-      badge: undefined
+      badge: undefined,
     },
     {
-      id: 'approvals' as AdminTab,
-      label: 'Membership Approvals',
+      id: 'orders' as AdminTab,
+      label: 'Orders',
+      icon: ShoppingBag,
+      badge: badges.newOrders && badges.newOrders > 0 ? badges.newOrders : undefined,
+      badgeColor: 'bg-red-500 text-white',
+    },
+    {
+      id: 'membership' as AdminTab,
+      label: 'MG Membership Management',
       icon: Crown,
-      badge: pendingApprovalsCount > 0 ? String(pendingApprovalsCount) : undefined,
-      badgeColor: 'bg-red-500 text-white animate-pulse'
-    },
-    {
-      id: 'members' as AdminTab,
-      label: 'Member Management',
-      icon: Users,
-      badge: undefined
+      badge: badges.pendingMemberships && badges.pendingMemberships > 0 ? badges.pendingMemberships : 'MG System',
+      badgeColor: 'bg-amber-600 text-white',
     },
     {
       id: 'leveltracking' as AdminTab,
-      label: 'MG Level Tracking & Queues',
+      label: 'MG Level & Seniority',
       icon: TrendingUp,
       badge: 'L1–L7',
-      badgeColor: 'bg-amber-600 text-white'
+      badgeColor: 'bg-gradient-to-r from-amber-600 to-amber-500 text-white',
     },
     {
-      id: 'payouts' as AdminTab,
-      label: 'Incentive Payouts & UTR',
-      icon: CreditCard,
-      badge: pendingPayoutsCount > 0 ? String(pendingPayoutsCount) : undefined,
-      badgeColor: 'bg-red-500 text-white'
+      id: 'products' as AdminTab,
+      label: 'Products & Variants',
+      icon: Package,
+      badge: badges.totalProducts ? String(badges.totalProducts) : undefined,
+      badgeColor: 'bg-emerald-100 text-emerald-800',
     },
     {
-      id: 'levels' as AdminTab,
-      label: 'Level Rules & Config',
+      id: 'categories' as AdminTab,
+      label: 'Categories',
       icon: Layers,
-      badge: undefined
+      badge: undefined,
     },
     {
-      id: 'referrals' as AdminTab,
-      label: 'Referral Network & Tracking',
-      icon: Share2,
-      badge: '7 Reports',
-      badgeColor: 'bg-purple-600 text-white'
+      id: 'gallery' as AdminTab,
+      label: 'Image Gallery',
+      icon: Image,
+      badge: badges.totalImages ? String(badges.totalImages) : undefined,
+      badgeColor: 'bg-indigo-100 text-indigo-800',
     },
     {
-      id: 'solvency' as AdminTab,
-      label: 'Retail Solvency Accounting',
-      icon: PieChart,
-      badge: '100%',
-      badgeColor: 'bg-emerald-600 text-white'
+      id: 'banners' as AdminTab,
+      label: 'Promotional Banners',
+      icon: Tag,
+      badge: undefined,
     },
     {
-      id: 'wallets' as AdminTab,
-      label: 'MG Coin & Wallet Adjustments',
+      id: 'customers' as AdminTab,
+      label: 'Customers',
+      icon: Users,
+      badge: undefined,
+    },
+    {
+      id: 'coins' as AdminTab,
+      label: 'MG Coins & Ledger',
       icon: Coins,
-      badge: undefined
+      badge: badges.pendingCoins && badges.pendingCoins > 0 ? badges.pendingCoins : undefined,
+      badgeColor: 'bg-amber-500 text-white',
     },
     {
-      id: 'audit' as AdminTab,
-      label: 'Audit History Logs',
-      icon: History,
-      badge: undefined
+      id: 'payments' as AdminTab,
+      label: 'Payments & UTR',
+      icon: CreditCard,
+      badge: undefined,
+    },
+    {
+      id: 'partners' as AdminTab,
+      label: 'Partner Franchise',
+      icon: Building2,
+      badge: badges.pendingPartners && badges.pendingPartners > 0 ? badges.pendingPartners : undefined,
+      badgeColor: 'bg-orange-500 text-white',
+    },
+    {
+      id: 'inventory' as AdminTab,
+      label: 'Inventory & Stock',
+      icon: Boxes,
+      badge: badges.lowStock && badges.lowStock > 0 ? `${badges.lowStock} Low` : undefined,
+      badgeColor: 'bg-red-100 text-red-700',
+    },
+    {
+      id: 'reports' as AdminTab,
+      label: 'Reports & Analytics',
+      icon: BarChart3,
+      badge: undefined,
     },
     {
       id: 'settings' as AdminTab,
-      label: 'Payment & Bank Settings',
+      label: 'Store Settings',
       icon: Settings,
-      badge: undefined
-    }
+      badge: undefined,
+    },
+    {
+      id: 'database' as AdminTab,
+      label: 'Database & Backup',
+      icon: Database,
+      badge: 'Live',
+      badgeColor: 'bg-emerald-600 text-white',
+    },
   ];
 
   return (
@@ -126,6 +179,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         <div
           onClick={onCloseMobile}
           className="fixed inset-0 bg-black/60 z-40 lg:hidden backdrop-blur-xs transition-opacity"
+          aria-hidden="true"
         />
       )}
 
@@ -142,20 +196,21 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               M
             </div>
             <div>
-              <h2 className="text-xs font-black text-white tracking-wide uppercase">Magizh Admin</h2>
-              <p className="text-[10px] text-amber-400 font-semibold">MG Management Console</p>
+              <h2 className="text-sm font-black text-white tracking-wide uppercase">Magizh Admin</h2>
+              <p className="text-[10px] text-amber-400 font-semibold">Management Console</p>
             </div>
           </div>
           <button
             onClick={onCloseMobile}
-            className="lg:hidden p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-darkbrown-800"
+            className="lg:hidden p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-darkbrown-800 transition-colors"
+            aria-label="Close Sidebar"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Menu Items */}
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        {/* Navigation List */}
+        <nav className="flex-1 overflow-y-auto p-3 space-y-1 text-xs font-semibold scrollbar-thin scrollbar-thumb-darkbrown-800">
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -166,20 +221,20 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
                   onSelectTab(item.id);
                   onCloseMobile();
                 }}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl transition-all ${
                   isActive
-                    ? 'bg-amber-600 text-white shadow-md'
-                    : 'text-cream-300 hover:bg-darkbrown-800 hover:text-white'
+                    ? 'bg-gradient-to-r from-amber-600 to-amber-700 text-white font-extrabold shadow-md'
+                    : 'text-gray-300 hover:bg-darkbrown-800/80 hover:text-white'
                 }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-amber-400'}`} />
-                  <span>{item.label}</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-amber-500/80'}`} />
+                  <span className="truncate">{item.label}</span>
                 </div>
-                {item.badge && (
+                {item.badge !== undefined && (
                   <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                      item.badgeColor || 'bg-white/20 text-white'
+                    className={`text-[10px] font-black px-1.5 py-0.5 rounded-full shrink-0 ${
+                      item.badgeColor || 'bg-darkbrown-800 text-gray-300'
                     }`}
                   >
                     {item.badge}
@@ -190,10 +245,13 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
           })}
         </nav>
 
-        {/* Footer info */}
-        <div className="p-4 border-t border-darkbrown-800 text-[10px] text-gray-400 flex items-center justify-between">
-          <span>MG System v1.0.0</span>
-          <span className="text-emerald-400 font-bold">🟢 Live</span>
+        {/* Footer Info */}
+        <div className="p-3 border-t border-darkbrown-800 bg-darkbrown-950/60 text-[11px] text-gray-400 flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="font-mono text-[10px]">Production Active</span>
+          </div>
+          <span className="text-[10px] font-mono text-gray-500">v1.2.0</span>
         </div>
       </aside>
     </>

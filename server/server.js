@@ -1,86 +1,131 @@
+// Unified Express Server for MAGIZH SHOPPING + MG MEMBERSHIP
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { initDatabase } from './db.js';
+import { initDatabase, persistDatabase } from './db.js';
 import { apiRouter } from './api.js';
+import { backupService } from './backupService.js';
+import { initMgMembershipSchema } from './mg/mgSchema.js';
+import { mgApiRouter } from './mg/mgApi.js';
 
 dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const DIST_DIR = path.join(__dirname, '..', 'dist');
 
 const app = express();
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3002;
 
-// Middlewares
+// Middleware
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
-// Ensure uploads directories exist and serve uploaded screenshots & QR codes statically
-const uploadsPath = path.join(__dirname, 'uploads');
-const screenshotsDir = path.join(uploadsPath, 'screenshots');
-const qrDir = path.join(uploadsPath, 'qr');
-if (!fs.existsSync(screenshotsDir)) fs.mkdirSync(screenshotsDir, { recursive: true });
-if (!fs.existsSync(qrDir)) fs.mkdirSync(qrDir, { recursive: true });
-app.use('/uploads', express.static(uploadsPath));
+// Ensure upload directories exist and serve uploaded payment screenshots & QR images statically
+const UPLOADS_DIR = path.join(__dirname, 'uploads');
+const SCREENSHOTS_DIR = path.join(UPLOADS_DIR, 'screenshots');
+const QR_DIR = path.join(UPLOADS_DIR, 'qr');
+if (!fs.existsSync(SCREENSHOTS_DIR)) fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
+if (!fs.existsSync(QR_DIR)) fs.mkdirSync(QR_DIR, { recursive: true });
+app.use('/uploads', express.static(UPLOADS_DIR));
 
-// Mount API routes
+// Unified Health Check
+app.get(['/healthz', '/health', '/api/health'], (req, res) => {
+  res.status(200).json({
+    status: 'healthy',
+    service: 'MAGIZH SHOPPING + MG MEMBERSHIP Unified Backend',
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: Math.floor(process.uptime()),
+    database: 'connected',
+    modules: ['shopping', 'mg-membership'],
+    version: '2.0.0',
+  });
+});
+
+// Mount Unified MG Membership API router at /api/mg
+app.use('/api/mg', mgApiRouter);
+
+// Mount Existing Magizh Shopping API router at /api
 app.use('/api', apiRouter);
 
-// Serve Static Frontend Assets (dist)
-const distPath = path.join(__dirname, '..', 'dist');
-const indexPath = path.join(distPath, 'index.html');
+// Serve public directory (Magizh branding & media)
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+if (fs.existsSync(PUBLIC_DIR)) {
+  app.use(express.static(PUBLIC_DIR));
+}
 
-if (fs.existsSync(distPath)) {
-  app.use(express.static(distPath));
+// Serve Unified Frontend Build (dist)
+if (process.env.NODE_ENV === 'production' || fs.existsSync(DIST_DIR)) {
+  app.use(express.static(DIST_DIR, {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      } else if (filePath.includes('assets')) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    }
+  }));
 
-  // Pre-load index.html into memory for instant, zero-failure SPA catch-all delivery
-  const indexHtml = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : null;
+  const indexPath = path.join(DIST_DIR, 'index.html');
+  const serveIndex = (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.sendFile('index.html', { root: DIST_DIR });
+  };
 
-  // SPA Catch-All: Support /join/:refCode, /user, /admin, /login, /register, etc.
   app.use((req, res, next) => {
-    if (req.method === 'GET' && !req.path.startsWith('/api') && !req.path.startsWith('/uploads') && indexHtml) {
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      return res.status(200).send(indexHtml);
+    if (req.method === 'GET' && !req.path.startsWith('/api') && !req.path.startsWith('/uploads') && fs.existsSync(indexPath)) {
+      return serveIndex(req, res);
     }
     next();
   });
-} else {
-  app.get('/', (req, res) => {
-    res.json({
-      message: 'MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING BACKEND API',
-      status: 'active',
-      hint: 'Run "npm run build" to build frontend assets.'
-    });
-  });
 }
 
-// Global Error Handler
-app.use((err, req, res, next) => {
-  console.error('[Server Error]', err);
-  res.status(500).json({ success: false, error: err.message || 'Internal Server Error' });
-});
+// Graceful shutdown with atomic SQLite database persistence
+const handleShutdown = (signal) => {
+  console.log(`[Magizh Unified Server] Received ${signal}. Persisting database before exiting...`);
+  try {
+    persistDatabase();
+    console.log('[Magizh Unified Server] Database successfully persisted.');
+  } catch (err) {
+    console.error('[Magizh Unified Server] Error during shutdown persistence:', err);
+  }
+  process.exit(0);
+};
+
+process.on('SIGINT', () => handleShutdown('SIGINT'));
+process.on('SIGTERM', () => handleShutdown('SIGTERM'));
 
 // Start Server
 async function start() {
   try {
     await initDatabase();
-    app.listen(PORT, '0.0.0.0', () => {
+    initMgMembershipSchema();
+    backupService.startScheduler();
+    app.listen(PORT, () => {
       console.log('========================================================================');
-      console.log(` MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING SYSTEM`);
-      console.log(` Server running on port ${PORT}`);
-      console.log(` User Portal: http://localhost:${PORT}/user`);
-      console.log(` Admin Portal: http://localhost:${PORT}/admin`);
+      console.log(` MAGIZH SHOPPING + MG MEMBERSHIP – UNIFIED APPLICATION SERVER`);
+      console.log(` Server listening on port ${PORT}`);
+      console.log(` Shopping & User Portal: http://localhost:${PORT}/`);
+      console.log(` MG Membership Portal:   http://localhost:${PORT}/membership`);
+      console.log(` Unified Admin Portal:   http://localhost:${PORT}/admin`);
       console.log('========================================================================');
     });
   } catch (err) {
-    console.error('Failed to start server:', err);
+    console.error('[Magizh Unified Server] Failed to start server:', err);
     process.exit(1);
   }
 }
 
-start();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  start();
+}
+
+export default app;

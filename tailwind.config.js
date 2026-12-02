@@ -20,7 +20,7 @@ export default {
           900: '#14532D',
           950: '#052E16',
         },
-        mg: {
+        b5: {
           50: '#FFF7ED',
           100: '#FFEDD5',
           200: '#FED7AA',
@@ -48,6 +48,14 @@ export default {
           950: '#241205',
         }
       },
+      fontFamily: {
+        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+      },
+      boxShadow: {
+        'soft': '0 2px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
+        'card': '0 4px 20px -2px rgba(22, 101, 52, 0.08)',
+        'orange-glow': '0 4px 20px -2px rgba(194, 65, 12, 0.25)',
+      }
     },
   },
   plugins: [],

@@ -1,108 +1,46 @@
-# DEPLOYMENT GUIDE
-## MAGIZH SHOPPING – MG MEMBERSHIP & LEVEL TRACKING SYSTEM
+# MAGIZH SHOPPING + MG MEMBERSHIP – UNIFIED DEPLOYMENT GUIDE
 
-This guide explains how to deploy the application on any Linux VPS, Cloud VM, or containerized hosting platform.
+## 1. Unified Architecture Overview
+This repository contains the complete, integrated **MAGIZH SHOPPING** application combining:
+- **Project A (MAGIZH SHOPPING):** Products, Categories, Search, Cart, Checkout, Orders, Payments, Partner Shops, Customer Accounts, Shopping Wallet, and Existing Shopping Administration.
+- **Project B (MG MEMBERSHIP):** Single Sign-On Bridge (`shopping_user_id <-> MGxxxxx`), QR Payment + Direct Screenshot Upload, Admin Approval Verification Modal (Yes/No), Atomic Dual Wallet Credit (`₹1,000 Shopping Cash + 1,000 MG Coins`), 4-Tier Referral Income (`L1=₹20, L2=₹30, L3=₹50, L4=₹100`), Level 1–7+ Dynamic Rules, Strict Incremental Slot Counting, Separate 3-Wallet Ledgers, Total Income Display, Dual Withdrawal Rules, Admin 7-Submenu Referral Console, Full Member Profile & Dual Bank Details with Masking & Immutable Audit History.
 
----
-
-### OPTION 1: DEPLOYMENT ON LINUX VPS (PM2 + NGINX)
-
-#### Step 1: Server Prerequisites
-Ensure Node.js 18+ or 20+ and PM2 are installed on your server:
+## 2. Quick Start (Local / Staging / Production)
 ```bash
-sudo apt update
-sudo apt install -y curl git nginx
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt install -y nodejs
-sudo npm install -g pm2
-```
+# 1. Extract and enter project folder
+unzip MAGIZH_SHOPPING_UNIFIED_APP_V2.zip -d magizh-shopping-unified
+cd magizh-shopping-unified
 
-#### Step 2: Clone or Copy Project Files
-```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/magizh-shopping-mg-system.git /var/www/magizh-mg
-cd /var/www/magizh-mg
-```
-
-#### Step 3: Install Dependencies & Build
-```bash
-npm install
-npm run seed
-npm run build
-```
-
-#### Step 4: Configure Environment Variables
-Copy `.env.example` to `.env` and set your production values:
-```bash
+# 2. Configure environment variables
 cp .env.example .env
-nano .env
-```
-Ensure `PORT=3001` or your desired port.
 
-#### Step 5: Start with PM2
+# 3. Install dependencies
+npm install
+
+# 4. Build frontend bundle (React + TypeScript + Vite)
+npm run build
+
+# 5. Start Unified Express Server (auto-runs DB migration 001_mg_membership_integration.sql)
+npm start
+```
+
+## 3. Portal URLs
+- **Customer Shopping & User Portal:** `http://localhost:3002/`
+  - Native Menu Options: **Shopping** (`/`), **My Orders** (`/orders`), **My Wallet** (`/wallet`), **MG Membership** (`/membership`)
+  - Referral Invite Link: `http://localhost:3002/join/<MG_MEMBER_ID>`
+- **Unified Admin Portal:** `http://localhost:3002/admin`
+  - Default Staging Admin Credentials: `admin@magizh.in` / `admin123`
+  - Includes **Existing Shopping Administration** + **MG Membership Management** natively in the same sidebar.
+- **Partner Franchise Portal:** `http://localhost:3002/partner`
+
+## 4. Database Migration
+- Database file: `server/data/magizh.sqlite` (all existing Shopping tables preserved untouched).
+- Additive MG Membership migration script: `migrations/001_mg_membership_integration.sql` (automatically executed idempotently at server startup via `server/mg/mgSchema.js`).
+- Zero existing Shopping tables or balances are overwritten or deleted.
+
+## 5. Run the 18-Point Unified Integration Test Suite
+With the server running on port 3002:
 ```bash
-pm2 start server/server.js --name "magizh-mg-app"
-pm2 save
-pm2 startup
+npm test
+# Or: node server/tests/integration_18_tests.mjs
 ```
-
-#### Step 6: Configure Nginx as Reverse Proxy
-Create `/etc/nginx/sites-available/magizh-mg`:
-```nginx
-server {
-    server_name your-domain.com www.your-domain.com;
-
-    location / {
-        proxy_pass http://127.0.0.1:3001;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_cache_bypass $http_upgrade;
-    }
-}
-```
-
-Enable site and restart Nginx:
-```bash
-sudo ln -s /etc/nginx/sites-available/magizh-mg /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl restart nginx
-```
-
-Install free SSL certificate:
-```bash
-sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d your-domain.com -d www.your-domain.com
-```
-
----
-
-### OPTION 2: ONE-CLICK DEPLOYMENT ON RENDER / RAILWAY
-
-1. Connect your new GitHub repository to [Render](https://render.com) or [Railway](https://railway.app).
-2. Set **Build Command:**
-   ```bash
-   npm install && npm run seed && npm run build
-   ```
-3. Set **Start Command:**
-   ```bash
-   npm start
-   ```
-4. Configure Environment Variables in the web dashboard:
-   - `PORT`: `3001` (or provided by host)
-   - `ADMIN_USERNAME`: `admin`
-   - `ADMIN_PASSWORD`: `<your-secure-password>`
-5. Click **Deploy**.
-
----
-
-### IMPORTANT DEPLOYMENT URLs
-
-Once deployed to your domain (e.g. `https://your-domain.com`):
-- **User Portal:** `https://your-domain.com/user`
-- **Admin Management Console:** `https://your-domain.com/admin`
-- **Personal Referral Link:** `https://your-domain.com/join/MG00001`
-- **API Health Check:** `https://your-domain.com/api/health`
