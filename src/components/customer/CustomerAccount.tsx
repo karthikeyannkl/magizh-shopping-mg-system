@@ -1046,13 +1046,13 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
 
         <div
           onClick={onNavigateReferral}
-          className="bg-white p-5 rounded-3xl border border-cream-300 shadow-2xs hover:border-b5-600 cursor-pointer transition-all flex items-center gap-4 group"
+          className="bg-white p-5 rounded-3xl border border-cream-300 shadow-2xs hover:border-mgcoin-600 cursor-pointer transition-all flex items-center gap-4 group"
         >
-          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-b5-700 flex items-center justify-center group-hover:scale-105 transition-transform">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-mgcoin-700 flex items-center justify-center group-hover:scale-105 transition-transform">
             <Share2 className="w-6 h-6" />
           </div>
           <div className="flex-1">
-            <h3 className="text-sm font-extrabold text-darkbrown-900 group-hover:text-b5-700 transition-colors">
+            <h3 className="text-sm font-extrabold text-darkbrown-900 group-hover:text-mgcoin-700 transition-colors">
               Referral Rewards Program
             </h3>
             <p className="text-xs text-gray-500">
@@ -1061,7 +1061,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                 : 'Join MG Membership to activate your canonical referral link & earn rewards'}
             </p>
           </div>
-          <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-b5-700 group-hover:translate-x-1 transition-all" />
+          <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-mgcoin-700 group-hover:translate-x-1 transition-all" />
         </div>
       </div>
 

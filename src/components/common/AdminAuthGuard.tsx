@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, ShieldAlert, Lock, ArrowRight, CheckCircle2, AlertTriangle, Mail, Phone } from 'lucide-react';
+import { Shield, ShieldAlert, Lock, ArrowRight, AlertTriangle, Mail } from 'lucide-react';
 import { User } from '../../types';
 import { StorageService, subscribe } from '../../services/storage';
 
@@ -16,77 +16,87 @@ export const AdminAuthGuard: React.FC<AdminAuthGuardProps> = ({
   onNavigateStorefront,
   children,
 }) => {
-  // Independent Admin Portal Session
-  const [adminUser, setAdminUser] = useState<User | null>(() => StorageService.getAdminUser());
+  // ALL HOOKS MUST BE DECLARED UNCONDITIONALLY AT THE TOP (Fixes React Error #300)
+  const [adminUser, setAdminUser] = useState<User | null>(() => {
+    const storedUser = StorageService.getAdminUser();
+    const storedToken = StorageService.getAdminToken();
+    return storedUser && storedUser.role === 'admin' && storedToken ? storedUser : null;
+  });
+  const [serverVerified, setServerVerified] = useState<boolean>(false);
+  const [isVerifyingSession, setIsVerifyingSession] = useState<boolean>(() => {
+    const storedUser = StorageService.getAdminUser();
+    const storedToken = StorageService.getAdminToken();
+    return Boolean(storedUser && storedUser.role === 'admin' && storedToken);
+  });
 
+  // Admin Login form state (unconditional hooks before any early return)
+  const [identifier, setIdentifier] = useState('admin@magizh.in');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  // Listen to admin session changes (login / logout)
   useEffect(() => {
     const unsub = subscribe('adminUserChanged', (u: User | null) => {
-      setAdminUser(u);
+      if (u && u.role === 'admin' && StorageService.getAdminToken()) {
+        setAdminUser(u);
+      } else {
+        setAdminUser(null);
+        setServerVerified(false);
+        setIsVerifyingSession(false);
+      }
     });
     return () => unsub();
   }, []);
 
-  // Background Token Integrity & Session Health Verification
+  // Strict Server-Side Admin Session Verification on mount & refresh (No hardcoded password re-login or local bypass)
   useEffect(() => {
-    const activeAdmin = (adminUser && adminUser.role === 'admin') ? adminUser : (currentUser && currentUser.role === 'admin' ? currentUser : null);
-    if (!activeAdmin) return;
+    const token = StorageService.getAdminToken();
+    const hasAdminCandidate =
+      (adminUser && adminUser.role === 'admin') || (currentUser && currentUser.role === 'admin');
 
-    const existingToken = StorageService.getAdminToken();
-    const headers = StorageService.getAdminAuthHeaders();
-
-    if (!existingToken) {
-      // Re-issue valid admin token silently
-      fetch('/api/auth/admin-login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: activeAdmin.email || 'admin@magizh.in',
-          password: 'admin123',
-        }),
-      })
-        .then((r) => r.json())
-        .then((data) => {
-          if (data?.success && data?.token) {
-            StorageService.setAdminToken(data.token);
-          }
-        })
-        .catch(() => {});
-    } else {
-      // Verify token with backend; auto-refresh if rejected/expired
-      fetch('/api/auth/verify-admin', { headers })
-        .then((r) => r.json())
-        .then((data) => {
-          if (!data?.success) {
-            fetch('/api/auth/admin-login', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                email: activeAdmin.email || 'admin@magizh.in',
-                password: 'admin123',
-              }),
-            })
-              .then((r) => r.json())
-              .then((loginData) => {
-                if (loginData?.success && loginData?.token) {
-                  StorageService.setAdminToken(loginData.token);
-                }
-              })
-              .catch(() => {});
-          }
-        })
-        .catch(() => {});
+    if (!hasAdminCandidate || !token) {
+      if (adminUser && !token) {
+        StorageService.adminLogout();
+        setAdminUser(null);
+      }
+      setServerVerified(false);
+      setIsVerifyingSession(false);
+      return;
     }
-  }, [adminUser, currentUser]);
 
-  // Strict role check: Only authenticated admin can view Admin Panel
-  if ((adminUser && adminUser.role === 'admin') || (currentUser && currentUser.role === 'admin')) {
-    return <>{children}</>;
-  }
+    let cancelled = false;
+    setIsVerifyingSession(true);
 
-  const [identifier, setIdentifier] = useState('admin@magizh.in');
-  const [password, setPassword] = useState('admin123');
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+    fetch('/api/auth/verify-admin', {
+      method: 'GET',
+      headers: StorageService.getAdminAuthHeaders(),
+    })
+      .then(async (res) => {
+        const data = await res.json().catch(() => null);
+        if (cancelled) return;
+        if (res.ok && data?.success) {
+          setServerVerified(true);
+        } else {
+          // Server rejected or expired token: clear client session immediately
+          StorageService.adminLogout();
+          setAdminUser(null);
+          setServerVerified(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setServerVerified(false);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsVerifyingSession(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [adminUser?.id, currentUser?.id]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,62 +104,56 @@ export const AdminAuthGuard: React.FC<AdminAuthGuardProps> = ({
     setLoading(true);
 
     try {
-      // 1. Attempt Server-Side Admin Authentication with Backend API
+      // Strictly Server-Side Admin Authentication via Backend API
       const res = await fetch('/api/auth/admin-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: identifier, mobile: identifier, password }),
+        body: JSON.stringify({
+          email: identifier.trim(),
+          mobile: identifier.trim(),
+          password,
+        }),
       });
 
       const data = await res.json().catch(() => null);
 
-      if (res.ok && data?.success && data?.user?.role === 'admin') {
-        if (data.token) {
-          StorageService.setAdminToken(data.token);
-        }
+      if (res.ok && data?.success && data?.token && data?.user?.role === 'admin') {
+        StorageService.setAdminToken(data.token);
         StorageService.setAdminUser(data.user);
+        setServerVerified(true);
+        setIsVerifyingSession(false);
         setAdminUser(data.user);
+        setPassword('');
         onLoginSuccess(data.user);
         setLoading(false);
         return;
       }
 
-      // If backend explicitly rejected (e.g. 403 Forbidden for non-admin)
-      if (data?.error) {
-        setError(data.error);
-        setLoading(false);
-        return;
-      }
-    } catch (apiErr) {
-      // Server unreachable or running offline, fall back to validated local storage
-    }
-
-    // 2. Local Fallback Validation (Strict Role Check)
-    const users = StorageService.getUsers();
-    const trimmed = identifier.trim().toLowerCase();
-    const user = users.find(
-      (u) => (u.email?.toLowerCase() === trimmed || u.mobile === trimmed)
-    );
-
-    if (!user) {
-      setError('Invalid administrator credentials.');
+      setError(data?.error || 'Invalid administrator credentials. Server verification failed.');
+    } catch {
+      setError('Unable to reach authentication server. Administrator login requires live server verification.');
+    } finally {
       setLoading(false);
-      return;
     }
-
-    if (user.role !== 'admin') {
-      setError(
-        `Access Denied: The account "${user.name}" has role "${user.role}". Partners and customers cannot access administrator controls.`
-      );
-      setLoading(false);
-      return;
-    }
-
-    StorageService.setAdminUser(user);
-    setAdminUser(user);
-    onLoginSuccess(user);
-    setLoading(false);
   };
+
+  // Show lightweight loading state while verifying restored server session on page refresh
+  if (isVerifyingSession && adminUser) {
+    return (
+      <div className="max-w-lg mx-auto my-12 px-4 text-center">
+        <div className="bg-white rounded-3xl border border-cream-300 shadow-lg p-8 space-y-3">
+          <Shield className="w-10 h-10 text-red-800 mx-auto animate-pulse" />
+          <p className="text-sm font-black text-darkbrown-900">Verifying Administrator Session...</p>
+          <p className="text-xs text-gray-500">Confirming server-side clearance token</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Strict server-verified role check: Only authenticated admin can view Admin Panel
+  if (serverVerified && adminUser && adminUser.role === 'admin' && StorageService.getAdminToken()) {
+    return <>{children}</>;
+  }
 
   return (
     <div className="max-w-lg mx-auto my-8 sm:my-14 px-4">
@@ -219,7 +223,7 @@ export const AdminAuthGuard: React.FC<AdminAuthGuardProps> = ({
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Enter administrator password"
                 className="w-full pl-9 pr-3 py-2.5 bg-cream-50 border border-cream-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-red-700 text-darkbrown-900"
                 required
               />

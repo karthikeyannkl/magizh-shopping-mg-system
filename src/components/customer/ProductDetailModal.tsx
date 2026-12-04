@@ -77,7 +77,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   className="w-full h-full object-cover"
                 />
                 {discountPercent > 0 && (
-                  <span className="absolute top-3 left-3 bg-b5-600 text-white text-xs font-black px-2 py-1 rounded-lg shadow-sm">
+                  <span className="absolute top-3 left-3 bg-mgcoin-600 text-white text-xs font-black px-2 py-1 rounded-lg shadow-sm">
                     {discountPercent}% OFF
                   </span>
                 )}
@@ -180,14 +180,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
               {/* MG Coin Reward Banner (Only for available purchasable items) */}
               {!(product.status === 'coming_soon' || selectedVariant?.isComingSoon) && (
-                <div className="bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 p-3 rounded-2xl flex items-center justify-between text-xs">
+                <div className="bg-gradient-to-r from-mgcoin-50 to-amber-50 border border-mgcoin-200 p-3 rounded-2xl flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-b5-600 text-white flex items-center justify-center font-black shadow-inner">
+                    <div className="w-8 h-8 rounded-full bg-mgcoin-600 text-white flex items-center justify-center font-black shadow-inner">
                       <Coins className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="font-extrabold text-b5-900 block">
-                        +{coinsEarned} MG Coins earned! &bull; Up to {product.b5CoinRedemptionPercentage !== undefined ? product.b5CoinRedemptionPercentage : 20}% Coin Redemption
+                      <span className="font-extrabold text-mgcoin-900 block">
+                        +{coinsEarned} MG Coins earned! &bull; Up to {product.mgCoinRedemptionPercentage !== undefined ? product.mgCoinRedemptionPercentage : 20}% Coin Redemption
                       </span>
                       <span className="text-[11px] text-darkbrown-700">
                         1 MG Coin = ₹1 discount value at checkout
@@ -274,7 +274,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     </button>
                     <button
                       onClick={handleBuy}
-                      className="flex-1 py-3 bg-gradient-to-r from-b5-600 to-b5-700 hover:from-b5-700 hover:to-b5-800 text-white rounded-2xl text-xs sm:text-sm font-black shadow-md hover:shadow-lg transition-all text-center"
+                      className="flex-1 py-3 bg-gradient-to-r from-mgcoin-600 to-mgcoin-700 hover:from-mgcoin-700 hover:to-mgcoin-800 text-white rounded-2xl text-xs sm:text-sm font-black shadow-md hover:shadow-lg transition-all text-center"
                     >
                       Buy Now &bull; ₹{selectedVariant.price * quantity}
                     </button>

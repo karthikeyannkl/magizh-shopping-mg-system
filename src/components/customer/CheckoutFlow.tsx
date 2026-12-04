@@ -45,7 +45,7 @@ import {
   PaymentMethod,
   PaymentStatus,
   OrderStatus,
-  B5CoinAccount,
+  MgCoinAccount,
 } from '../../types';
 import { RoyalCelebrationModal, CelebrationData } from '../common/RoyalCelebrationModal';
 
@@ -65,7 +65,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
   const currentUser: User = StorageService.getCurrentUser();
   const cart: CartItem[] = StorageService.getCart();
   const coinRules = StorageService.getCoinRules();
-  const [coinAccount, setCoinAccount] = useState<B5CoinAccount>(
+  const [coinAccount, setCoinAccount] = useState<MgCoinAccount>(
     StorageService.getCoinAccount(currentUser.id)
   );
 
@@ -643,7 +643,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
               </div>
             )}
             {confirmedOrder.coinsRedeemed > 0 && (
-              <div className="flex justify-between text-b5-700 font-bold">
+              <div className="flex justify-between text-mgcoin-700 font-bold">
                 <span>MG Coins Redeemed (1 Coin = ₹1)</span>
                 <span>-₹{confirmedOrder.coinsRedeemed}</span>
               </div>
@@ -677,12 +677,12 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
           </div>
 
           {/* Rewards Notice */}
-          <div className="bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 rounded-2xl p-3 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-b5-600 text-white flex items-center justify-center shrink-0 shadow-inner">
+          <div className="bg-gradient-to-r from-mgcoin-50 to-amber-50 border border-mgcoin-200 rounded-2xl p-3 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-mgcoin-600 text-white flex items-center justify-center shrink-0 shadow-inner">
               <Coins className="w-5 h-5" />
             </div>
             <div className="text-xs">
-              <span className="font-black text-b5-900 block">
+              <span className="font-black text-mgcoin-900 block">
                 +{confirmedOrder.rewardCoinsEarned} MG Coins Pending!
               </span>
               <span className="text-darkbrown-700">
@@ -807,14 +807,14 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
           </div>
 
           {/* Step 8: MG coin REDEMPTION ENGINE */}
-          <div className="bg-gradient-to-br from-b5-50 via-white to-amber-50 rounded-2xl border-2 border-b5-300 p-4 sm:p-5 shadow-soft space-y-4">
-            <div className="flex items-center justify-between border-b border-b5-200 pb-2.5">
+          <div className="bg-gradient-to-br from-mgcoin-50 via-white to-amber-50 rounded-2xl border-2 border-mgcoin-300 p-4 sm:p-5 shadow-soft space-y-4">
+            <div className="flex items-center justify-between border-b border-mgcoin-200 pb-2.5">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-full bg-b5-600 text-white flex items-center justify-center font-black shadow-sm">
+                <div className="w-7 h-7 rounded-full bg-mgcoin-600 text-white flex items-center justify-center font-black shadow-sm">
                   <Coins className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-xs sm:text-sm font-extrabold text-b5-900 uppercase tracking-tight">
+                  <h3 className="text-xs sm:text-sm font-extrabold text-mgcoin-900 uppercase tracking-tight">
                     Redeem MG Coins
                   </h3>
                   <span className="text-[11px] text-darkbrown-700 block">
@@ -825,17 +825,17 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
 
               <div className="text-right">
                 <span className="text-[10px] text-gray-500 block uppercase font-bold">Your Balance</span>
-                <span className="text-sm font-black text-b5-700">
+                <span className="text-sm font-black text-mgcoin-700">
                   {coinAccount.availableBalance} Coins
                 </span>
               </div>
             </div>
 
             {/* Product-Wise Cap Breakdown Card */}
-            <div className="bg-white/80 rounded-xl p-3 border border-b5-200 text-xs space-y-2.5">
+            <div className="bg-white/80 rounded-xl p-3 border border-mgcoin-200 text-xs space-y-2.5">
               <div className="flex justify-between items-center text-[11px] border-b border-cream-200 pb-1.5">
                 <span className="font-extrabold text-darkbrown-900">Product-Wise Redemption Limits</span>
-                <span className="text-[10px] bg-b5-100 text-b5-900 font-black px-2 py-0.5 rounded-full">
+                <span className="text-[10px] bg-mgcoin-100 text-mgcoin-900 font-black px-2 py-0.5 rounded-full">
                   1 MG Coin = ₹1
                 </span>
               </div>
@@ -849,7 +849,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                         ₹{item.itemSubtotal} &bull; {item.percentage}% Max Coin Cap
                       </span>
                     </div>
-                    <span className="font-black text-b5-800 font-mono text-xs shrink-0">
+                    <span className="font-black text-mgcoin-800 font-mono text-xs shrink-0">
                       Up to {item.maxCoinsForProduct} Coins
                     </span>
                   </div>
@@ -858,7 +858,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
 
               <div className="flex justify-between items-center text-[11px] pt-1 border-t border-cream-200">
                 <span className="text-gray-600 font-semibold">Total Cart Coin Cap:</span>
-                <span className="font-extrabold text-b5-800 font-mono">{maxCapAllowed} Coins</span>
+                <span className="font-extrabold text-mgcoin-800 font-mono">{maxCapAllowed} Coins</span>
               </div>
               <div className="flex justify-between items-center text-[11px]">
                 <span className="font-bold text-darkbrown-900">Your Available Balance:</span>
@@ -887,7 +887,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                     Coins to Redeem:
                   </span>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-b5-800">₹</span>
+                    <span className="text-xs font-bold text-mgcoin-800">₹</span>
                     <input
                       type="number"
                       min={0}
@@ -898,7 +898,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                         setUseShoppingCash(false);
                         setCoinsToRedeem(Math.max(0, val));
                       }}
-                      className="w-24 text-center font-mono font-bold text-sm py-1 border border-b5-300 rounded-lg focus:ring-2 focus:ring-b5-600 focus:outline-none"
+                      className="w-24 text-center font-mono font-bold text-sm py-1 border border-mgcoin-300 rounded-lg focus:ring-2 focus:ring-mgcoin-600 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -912,14 +912,14 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                     setUseShoppingCash(false);
                     setCoinsToRedeem(Number(e.target.value));
                   }}
-                  className="w-full accent-b5-600 cursor-pointer"
+                  className="w-full accent-mgcoin-600 cursor-pointer"
                 />
 
                 <div className="flex gap-2 text-xs">
                   <button
                     type="button"
                     onClick={handleApplyMaxCoins}
-                    className="flex-1 py-1.5 bg-b5-600 hover:bg-b5-700 text-white rounded-lg font-bold shadow-2xs transition-all"
+                    className="flex-1 py-1.5 bg-mgcoin-600 hover:bg-mgcoin-700 text-white rounded-lg font-bold shadow-2xs transition-all"
                   >
                     Use Max ({maxRedeemableCoins} Coins)
                   </button>
@@ -1097,19 +1097,19 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
 
               {coinsToRedeem > 0 && (
                 <div className="space-y-1">
-                  <div className="flex justify-between text-b5-700 font-black">
+                  <div className="flex justify-between text-mgcoin-700 font-black">
                     <span>MG Coins Redeemed</span>
                     <span>-₹{coinDiscountAmount}</span>
                   </div>
                   {allocatedProductRedemptions.some((a) => a.coinsAllocated > 0) && (
-                    <div className="bg-b5-50/70 p-2 rounded-lg border border-b5-200 text-[10px] space-y-1 text-gray-600">
-                      <div className="font-bold text-darkbrown-900 border-b border-b5-200 pb-0.5">
+                    <div className="bg-mgcoin-50/70 p-2 rounded-lg border border-mgcoin-200 text-[10px] space-y-1 text-gray-600">
+                      <div className="font-bold text-darkbrown-900 border-b border-mgcoin-200 pb-0.5">
                         Product-Wise Deduction:
                       </div>
                       {allocatedProductRedemptions.filter((a) => a.coinsAllocated > 0).map((a, i) => (
                         <div key={i} className="flex justify-between text-darkbrown-800">
                           <span className="truncate max-w-[150px]">{a.productName} ({a.percentage}%):</span>
-                          <span className="font-mono font-bold text-b5-800">-{a.coinsAllocated} Coins</span>
+                          <span className="font-mono font-bold text-mgcoin-800">-{a.coinsAllocated} Coins</span>
                         </div>
                       ))}
                     </div>
@@ -1197,10 +1197,10 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
             )}
 
             {/* Estimated Reward Coins Pill */}
-            <div className="bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 rounded-xl p-2.5 text-xs flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-b5-600 shrink-0" />
+            <div className="bg-gradient-to-r from-mgcoin-50 to-amber-50 border border-mgcoin-200 rounded-xl p-2.5 text-xs flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-mgcoin-600 shrink-0" />
               <div className="text-[11px] leading-tight">
-                <span className="font-bold text-b5-900">+{estimatedRewardCoins} MG Coins</span> will be credited after order delivery.
+                <span className="font-bold text-mgcoin-900">+{estimatedRewardCoins} MG Coins</span> will be credited after order delivery.
               </div>
             </div>
 
@@ -1543,7 +1543,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                         : 'text-gray-600 hover:text-darkbrown-900'
                     }`}
                   >
-                    <Smartphone className="w-3.5 h-3.5 text-b5-700" />
+                    <Smartphone className="w-3.5 h-3.5 text-mgcoin-700" />
                     <span>Open UPI App</span>
                   </button>
                 </div>

@@ -18,7 +18,7 @@ import {
   Info,
 } from 'lucide-react';
 import { StorageService, subscribe } from '../../services/storage';
-import { B5CoinAccount, B5Transaction, CoinRuleConfig, User, ManualCoinRequest } from '../../types';
+import { MgCoinAccount, MgCoinTransaction, CoinRuleConfig, User, ManualCoinRequest } from '../../types';
 
 interface MgCoinWalletPageProps {
   onStartShopping: () => void;
@@ -30,10 +30,10 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
   onNavigateReferral,
 }) => {
   const currentUser: User = StorageService.getCurrentUser();
-  const [coinAccount, setCoinAccount] = useState<B5CoinAccount>(
+  const [coinAccount, setCoinAccount] = useState<MgCoinAccount>(
     StorageService.getCoinAccount(currentUser.id)
   );
-  const [transactions, setTransactions] = useState<B5Transaction[]>(
+  const [transactions, setTransactions] = useState<MgCoinTransaction[]>(
     StorageService.getCoinTransactions(currentUser.id)
   );
   const [rules, setRules] = useState<CoinRuleConfig>(StorageService.getCoinRules());
@@ -48,7 +48,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
   const [reqName, setReqName] = useState(currentUser.name || '');
   const [reqPhone, setReqPhone] = useState(currentUser.mobile || '');
   const [reqEmail, setReqEmail] = useState(currentUser.email || '');
-  const [reqB5Id, setReqB5Id] = useState('');
+  const [reqMgMemberId, setReqMgMemberId] = useState('');
   const [requestCoins, setRequestCoins] = useState(50);
   const [requestReason, setRequestReason] = useState('');
   const [requestNotice, setRequestNotice] = useState<string | null>(null);
@@ -153,7 +153,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
         customerName: reqName.trim() || currentUser.name,
         customerPhone: reqPhone.trim() || currentUser.mobile,
         customerEmail: reqEmail.trim() || currentUser.email,
-        b5Id: reqB5Id.trim(),
+        mgMemberRefId: reqMgMemberId.trim(),
         coins: requestCoins,
         reason: requestReason.trim(),
         requestedBy: currentUser.name,
@@ -161,7 +161,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
 
       setShowRequestModal(false);
       setRequestReason('');
-      setReqB5Id('');
+      setReqMgMemberId('');
       setRequestNotice('Coin credit request submitted! Magizh Admin will manually verify and approve.');
       loadRequests();
       setTimeout(() => setRequestNotice(null), 5000);
@@ -198,7 +198,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
             <h1 className="text-lg sm:text-2xl font-black text-darkbrown-900">
               MG Coin Rewards Wallet
             </h1>
-            <span className="text-xs bg-b5-600 text-white font-black px-2 py-0.5 rounded-full uppercase">
+            <span className="text-xs bg-mgcoin-600 text-white font-black px-2 py-0.5 rounded-full uppercase">
               1 Coin = ₹1
             </span>
           </div>
@@ -214,7 +214,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
         <div className="flex gap-2">
           <button
             onClick={() => setShowRequestModal(true)}
-            className="px-3 py-2 bg-white hover:bg-cream-100 text-b5-800 border border-b5-300 rounded-xl text-xs font-bold shadow-2xs transition-all flex items-center gap-1.5"
+            className="px-3 py-2 bg-white hover:bg-cream-100 text-mgcoin-800 border border-mgcoin-300 rounded-xl text-xs font-bold shadow-2xs transition-all flex items-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Request Coins</span>
@@ -236,7 +236,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
       )}
 
       {/* Main Balance Hero Card */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-b5-700 via-b5-600 to-amber-700 text-white p-6 sm:p-8 shadow-card border border-b5-400">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-mgcoin-700 via-mgcoin-600 to-amber-700 text-white p-6 sm:p-8 shadow-card border border-mgcoin-400">
         <div className="absolute top-0 right-0 -mr-10 -mt-10 w-44 h-44 bg-white/10 rounded-full blur-2xl pointer-events-none" />
         <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div className="space-y-1">
@@ -323,7 +323,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
             </p>
             <button
               onClick={onNavigateReferral}
-              className="text-[11px] text-b5-700 font-bold hover:underline"
+              className="text-[11px] text-mgcoin-700 font-bold hover:underline"
             >
               View Referral Dashboard &rarr;
             </button>
@@ -431,7 +431,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
       <div className="bg-white rounded-3xl border border-cream-300 p-5 shadow-2xs space-y-4">
         <div className="flex items-center justify-between border-b border-cream-200 pb-3">
           <div className="flex items-center gap-2">
-            <FileText className="w-5 h-5 text-b5-700" />
+            <FileText className="w-5 h-5 text-mgcoin-700" />
             <div>
               <h2 className="text-sm font-extrabold text-darkbrown-900">
                 My Coin Credit Requests
@@ -443,7 +443,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
           </div>
           <button
             onClick={() => setShowRequestModal(true)}
-            className="px-3 py-1.5 bg-b5-50 hover:bg-b5-100 text-b5-800 border border-b5-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
+            className="px-3 py-1.5 bg-mgcoin-50 hover:bg-mgcoin-100 text-mgcoin-800 border border-mgcoin-300 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
           >
             <Send className="w-3.5 h-3.5" />
             <span>New Request</span>
@@ -495,9 +495,9 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                   <p className="text-gray-700">
                     <strong className="text-darkbrown-900">Reason:</strong> {req.reason}
                   </p>
-                  {req.b5Id && (
+                  {req.mgMemberRefId && (
                     <p className="text-[11px] text-gray-500 font-mono">
-                      MG Member ID Ref: <span className="font-semibold">{req.b5Id}</span>
+                      MG Member ID Ref: <span className="font-semibold">{req.mgMemberRefId}</span>
                     </p>
                   )}
                   {req.adminNotes && (
@@ -527,7 +527,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
           <div className="bg-white rounded-3xl shadow-2xl border border-cream-300 w-full max-w-lg p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="border-b border-cream-200 pb-3">
               <h3 className="text-base font-extrabold text-darkbrown-900 flex items-center gap-2">
-                <Coins className="w-5 h-5 text-b5-600" />
+                <Coins className="w-5 h-5 text-mgcoin-600" />
                 <span>Submit Coin Credit Request</span>
               </h3>
               <p className="text-xs text-gray-500 mt-0.5">
@@ -547,7 +547,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                     value={reqName}
                     onChange={(e) => setReqName(e.target.value)}
                     placeholder="Full Name"
-                    className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-b5-500"
+                    className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-mgcoin-500"
                     required
                   />
                 </div>
@@ -563,7 +563,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                     onChange={(e) => setReqPhone(e.target.value)}
                     placeholder="10-digit mobile number"
                     pattern="[0-9]{10}"
-                    className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-mono font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-b5-500"
+                    className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-mono font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-mgcoin-500"
                     required
                   />
                 </div>
@@ -580,7 +580,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                     value={reqEmail}
                     onChange={(e) => setReqEmail(e.target.value)}
                     placeholder="customer@example.com"
-                    className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-b5-500"
+                    className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-mgcoin-500"
                   />
                 </div>
 
@@ -591,8 +591,8 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                   </label>
                   <input
                     type="text"
-                    value={reqB5Id}
-                    onChange={(e) => setReqB5Id(e.target.value.toUpperCase())}
+                    value={reqMgMemberId}
+                    onChange={(e) => setReqMgMemberId(e.target.value.toUpperCase())}
                     placeholder="e.g. MG41477"
                     className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-mono font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-amber-500"
                   />
@@ -614,7 +614,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                     max={10000}
                     value={requestCoins}
                     onChange={(e) => setRequestCoins(Math.max(1, parseInt(e.target.value) || 0))}
-                    className="w-32 p-2.5 border border-cream-300 rounded-xl font-mono font-black text-sm text-b5-800 bg-cream-50/50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-b5-500"
+                    className="w-32 p-2.5 border border-cream-300 rounded-xl font-mono font-black text-sm text-mgcoin-800 bg-cream-50/50 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-mgcoin-500"
                     required
                   />
                   <div className="flex gap-1.5">
@@ -625,7 +625,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                         onClick={() => setRequestCoins(preset)}
                         className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
                           requestCoins === preset
-                            ? 'bg-b5-600 text-white border-b5-700'
+                            ? 'bg-mgcoin-600 text-white border-mgcoin-700'
                             : 'bg-white hover:bg-cream-100 text-darkbrown-800 border-cream-300'
                         }`}
                       >
@@ -646,14 +646,14 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                   value={requestReason}
                   onChange={(e) => setRequestReason(e.target.value)}
                   placeholder="e.g. Festival goodwill campaign voucher exchange, promotional credit, or community event credit"
-                  className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-b5-500"
+                  className="w-full p-2.5 border border-cream-300 rounded-xl bg-cream-50/50 font-medium focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-mgcoin-500"
                   required
                 />
               </div>
 
               {/* Informational note */}
               <div className="p-3 bg-cream-50 border border-cream-300 rounded-xl flex items-start gap-2 text-[11px] text-gray-600">
-                <Info className="w-4 h-4 text-b5-700 shrink-0 mt-0.5" />
+                <Info className="w-4 h-4 text-mgcoin-700 shrink-0 mt-0.5" />
                 <span>
                   Requests are reviewed by Magizh Shopping Administrators. Once approved, coins are atomically credited to your spendable balance and logged in your transaction ledger.
                 </span>
@@ -671,7 +671,7 @@ export const MgCoinWalletPage: React.FC<MgCoinWalletPageProps> = ({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex-1 py-2.5 bg-b5-600 hover:bg-b5-700 text-white rounded-xl font-black shadow-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  className="flex-1 py-2.5 bg-mgcoin-600 hover:bg-mgcoin-700 text-white rounded-xl font-black shadow-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{isSubmitting ? 'Submitting...' : 'Submit Request'}</span>

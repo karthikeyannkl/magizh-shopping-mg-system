@@ -529,11 +529,11 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         )}
 
-        <div className="absolute top-0 right-0 -mr-8 -mt-8 w-48 h-48 bg-b5-500/20 rounded-full blur-3xl pointer-events-none z-1" />
+        <div className="absolute top-0 right-0 -mr-8 -mt-8 w-48 h-48 bg-mgcoin-500/20 rounded-full blur-3xl pointer-events-none z-1" />
         <div className="absolute bottom-0 left-1/3 -mb-8 w-40 h-40 bg-magizh-500/20 rounded-full blur-2xl pointer-events-none z-1" />
 
         <div className="relative z-10 max-w-lg">
-          <div className="inline-flex items-center gap-1.5 bg-gradient-to-r from-b5-600 to-b5-500 text-white text-[10px] sm:text-xs font-black uppercase px-3 py-1 rounded-full shadow-md mb-2">
+          <div className="inline-flex items-center gap-1.5 bg-gradient-to-r from-mgcoin-600 to-mgcoin-500 text-white text-[10px] sm:text-xs font-black uppercase px-3 py-1 rounded-full shadow-md mb-2">
             <Sparkles className="w-3.5 h-3.5" />
             <span>{currentBanner?.tag || 'Festival Harvest Special'}</span>
           </div>
@@ -559,7 +559,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </button>
 
             <div className="flex items-center gap-2 bg-black/30 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10 text-xs">
-              <Zap className="w-3.5 h-3.5 text-b5-400" />
+              <Zap className="w-3.5 h-3.5 text-mgcoin-400" />
               <span className="font-semibold text-cream-100">MG Coins = ₹1 Value</span>
             </div>
           </div>
@@ -663,7 +663,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           {selectedCategory !== 'All' && (
             <button
               onClick={() => setSelectedCategory('All')}
-              className="text-xs font-bold text-b5-700 hover:underline"
+              className="text-xs font-bold text-mgcoin-700 hover:underline"
             >
               Show All
             </button>
@@ -712,17 +712,17 @@ export const HomePage: React.FC<HomePageProps> = ({
       </div>
 
       {/* Today's Offers & Flash Sale Strip */}
-      <div className="bg-gradient-to-r from-b5-50 via-amber-50 to-orange-50 border border-b5-300/60 rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-gradient-to-r from-mgcoin-50 via-amber-50 to-orange-50 border border-mgcoin-300/60 rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-b5-600 text-white flex items-center justify-center shrink-0 shadow-md">
+          <div className="w-10 h-10 rounded-xl bg-mgcoin-600 text-white flex items-center justify-center shrink-0 shadow-md">
             <Flame className="w-6 h-6 animate-pulse" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs sm:text-sm font-extrabold text-b5-900 uppercase tracking-tight">
+              <span className="text-xs sm:text-sm font-extrabold text-mgcoin-900 uppercase tracking-tight">
                 Today's Flash Deals
               </span>
-              <span className="bg-b5-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase">
+              <span className="bg-mgcoin-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase">
                 Up to 25% Off
               </span>
             </div>
@@ -734,19 +734,19 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         {/* Live Countdown */}
         <div className="flex items-center gap-1.5 self-start sm:self-center font-mono">
-          <span className="text-xs font-semibold text-b5-900 mr-1 flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-b5-700" />
+          <span className="text-xs font-semibold text-mgcoin-900 mr-1 flex items-center gap-1">
+            <Clock className="w-3.5 h-3.5 text-mgcoin-700" />
             Ends in:
           </span>
-          <div className="bg-white border border-b5-300 rounded-lg px-2 py-1 text-xs font-extrabold text-b5-900 shadow-2xs">
+          <div className="bg-white border border-mgcoin-300 rounded-lg px-2 py-1 text-xs font-extrabold text-mgcoin-900 shadow-2xs">
             {String(timeLeft.hours).padStart(2, '0')}h
           </div>
-          <span className="font-black text-b5-800">:</span>
-          <div className="bg-white border border-b5-300 rounded-lg px-2 py-1 text-xs font-extrabold text-b5-900 shadow-2xs">
+          <span className="font-black text-mgcoin-800">:</span>
+          <div className="bg-white border border-mgcoin-300 rounded-lg px-2 py-1 text-xs font-extrabold text-mgcoin-900 shadow-2xs">
             {String(timeLeft.minutes).padStart(2, '0')}m
           </div>
-          <span className="font-black text-b5-800">:</span>
-          <div className="bg-white border border-b5-300 rounded-lg px-2 py-1 text-xs font-extrabold text-b5-900 shadow-2xs">
+          <span className="font-black text-mgcoin-800">:</span>
+          <div className="bg-white border border-mgcoin-300 rounded-lg px-2 py-1 text-xs font-extrabold text-mgcoin-900 shadow-2xs">
             {String(timeLeft.seconds).padStart(2, '0')}s
           </div>
         </div>
@@ -779,11 +779,11 @@ export const HomePage: React.FC<HomePageProps> = ({
           onClick={() => setActiveTab('offers')}
           className={`pb-2.5 border-b-2 transition-all flex items-center gap-1 ${
             activeTab === 'offers'
-              ? 'border-b5-600 text-b5-900 font-extrabold'
+              ? 'border-mgcoin-600 text-mgcoin-900 font-extrabold'
               : 'border-transparent text-gray-500 hover:text-gray-900'
           }`}
         >
-          <Flame className="w-3.5 h-3.5 text-b5-600" />
+          <Flame className="w-3.5 h-3.5 text-mgcoin-600" />
           Today's Offers
         </button>
         <button
@@ -836,7 +836,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     ((activeVariant.originalPrice - activeVariant.price) / activeVariant.originalPrice) * 100
                   )
                 : 0;
-            const rewardRate = product.b5RewardPercentage || 5;
+            const rewardRate = product.mgRewardPercentage || 5;
             const estCoinsEarned = Math.floor(activeVariant.price * (rewardRate / 100));
 
             return (
@@ -865,7 +865,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                     {/* Discount badge */}
                     {discountPercent > 0 && !(product.status === 'coming_soon' || activeVariant.isComingSoon) && (
-                      <span className="absolute top-2 left-2 bg-b5-600 text-white text-[10px] font-black px-1.5 py-0.5 rounded-md shadow-sm">
+                      <span className="absolute top-2 left-2 bg-mgcoin-600 text-white text-[10px] font-black px-1.5 py-0.5 rounded-md shadow-sm">
                         {discountPercent}% OFF
                       </span>
                     )}
@@ -879,11 +879,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                     )}
 
                     {/* MG Coin Reward & Redemption Chip */}
-                    <div className="absolute bottom-2 left-2 bg-white/95 backdrop-blur-xs text-b5-700 border border-b5-200 text-[10px] font-black px-1.5 py-0.5 rounded-full flex items-center gap-1 shadow-2xs">
+                    <div className="absolute bottom-2 left-2 bg-white/95 backdrop-blur-xs text-mgcoin-700 border border-mgcoin-200 text-[10px] font-black px-1.5 py-0.5 rounded-full flex items-center gap-1 shadow-2xs">
                       <span>🪙</span>
                       <span>+{estCoinsEarned} MG</span>
                       <span className="text-[9px] text-emerald-800 bg-emerald-100 px-1 py-0.2 rounded font-bold">
-                        {product.b5CoinRedemptionPercentage !== undefined ? product.b5CoinRedemptionPercentage : 20}% Cap
+                        {product.mgCoinRedemptionPercentage !== undefined ? product.mgCoinRedemptionPercentage : 20}% Cap
                       </span>
                     </div>
                   </div>

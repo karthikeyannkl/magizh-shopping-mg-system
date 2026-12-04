@@ -109,10 +109,10 @@ async function start() {
     await initDatabase();
     initMgMembershipSchema();
     backupService.startScheduler();
-    app.listen(PORT, () => {
+    app.listen(PORT, '0.0.0.0', () => {
       console.log('========================================================================');
       console.log(` MAGIZH SHOPPING + MG MEMBERSHIP – UNIFIED APPLICATION SERVER`);
-      console.log(` Server listening on port ${PORT}`);
+      console.log(` Server listening on 0.0.0.0:${PORT}`);
       console.log(` Shopping & User Portal: http://localhost:${PORT}/`);
       console.log(` MG Membership Portal:   http://localhost:${PORT}/membership`);
       console.log(` Unified Admin Portal:   http://localhost:${PORT}/admin`);

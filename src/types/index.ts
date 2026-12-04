@@ -112,8 +112,8 @@ export interface Product {
   isNewArrival?: boolean;
   isTodayOffer?: boolean;
   isPremium?: boolean;
-  b5RewardPercentage?: number; // Configurable product-specific reward % (defaults to global rule)
-  b5CoinRedemptionPercentage?: number; // Configurable product-specific coin redemption cap % (e.g. 10%, 30%, 50%)
+  mgRewardPercentage?: number; // Configurable product-specific reward % (defaults to global rule)
+  mgCoinRedemptionPercentage?: number; // Configurable product-specific coin redemption cap % (e.g. 10%, 30%, 50%)
   partnerShopId?: string; // If sold by a specific partner shop
 }
 
@@ -227,7 +227,7 @@ export interface Order {
   partnerId?: string;
 }
 
-export interface B5Transaction {
+export interface MgCoinTransaction {
   id: string;
   customerId: string;
   orderId?: string;
@@ -241,7 +241,7 @@ export interface B5Transaction {
   referenceId?: string;
 }
 
-export interface B5CoinAccount {
+export interface MgCoinAccount {
   customerId: string;
   availableBalance: number;
   totalEarned: number;
@@ -267,7 +267,7 @@ export interface ManualCoinRequest {
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
-  b5Id?: string; // Manual reference only for Magizh admin verification
+  mgMemberRefId?: string; // Manual reference only for Magizh admin verification
   coins: number;
   approvedAmount?: number;
   reason: string;
@@ -494,7 +494,7 @@ export interface MembershipApplication {
   rejectionReason?: string;
   reviewedBy?: string;
   reviewedAt?: string;
-  b5Activated?: boolean;
+  mgActivated?: boolean;
   commissionPaid?: boolean;
   createdAt: string;
 }

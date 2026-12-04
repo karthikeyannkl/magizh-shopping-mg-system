@@ -209,7 +209,7 @@ export const OrderHistoryAndTracking: React.FC<OrderHistoryAndTrackingProps> = (
                         ₹{order.finalPayableAmount}
                       </span>
                       {order.coinsRedeemed > 0 && (
-                        <span className="text-[10px] text-b5-700 font-bold">
+                        <span className="text-[10px] text-mgcoin-700 font-bold">
                           -₹{order.coinsRedeemed} MG Coins
                         </span>
                       )}
@@ -364,11 +364,11 @@ export const OrderHistoryAndTracking: React.FC<OrderHistoryAndTrackingProps> = (
                     </div>
 
                     {/* Reward Coins Status */}
-                    <div className="p-3 bg-b5-50 border border-b5-200 rounded-xl flex items-center justify-between text-xs">
+                    <div className="p-3 bg-mgcoin-50 border border-mgcoin-200 rounded-xl flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
-                        <Coins className="w-5 h-5 text-b5-600 shrink-0" />
+                        <Coins className="w-5 h-5 text-mgcoin-600 shrink-0" />
                         <div>
-                          <span className="font-bold text-b5-900">
+                          <span className="font-bold text-mgcoin-900">
                             Reward: {order.rewardCoinsEarned} MG Coins
                           </span>
                           <p className="text-[10px] text-darkbrown-700">

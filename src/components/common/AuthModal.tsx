@@ -439,7 +439,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       setView('forgot');
                       resetMessages();
                     }}
-                    className="text-[11px] text-b5-700 hover:text-b5-800 hover:underline font-bold"
+                    className="text-[11px] text-mgcoin-700 hover:text-mgcoin-800 hover:underline font-bold"
                   >
                     Forgot Password?
                   </button>
@@ -618,7 +618,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-3 bg-gradient-to-r from-b5-600 to-amber-600 hover:from-b5-700 hover:to-amber-700 text-white rounded-xl text-xs sm:text-sm font-black shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-3 bg-gradient-to-r from-mgcoin-600 to-amber-600 hover:from-mgcoin-700 hover:to-amber-700 text-white rounded-xl text-xs sm:text-sm font-black shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4 text-yellow-200" />
                 <span>{loading ? 'Creating Account...' : 'Create Account'}</span>

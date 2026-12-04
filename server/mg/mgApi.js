@@ -389,11 +389,110 @@ mgApiRouter.get('/user/verify-for-adjustment/:memberId', requireUnifiedAdminAuth
 mgApiRouter.get('/admin/dashboard-stats', requireUnifiedAdminAuth, (req, res) => {
   try {
     const db = getDb();
-    const totalMembers = db.exec("SELECT COUNT(*) FROM mg_members WHERE member_id != 'MG00000'")[0]?.values[0]?.[0] || 0;
-    const activeMembers = db.exec("SELECT COUNT(*) FROM mg_members WHERE membership_status = 'ACTIVE' AND member_id != 'MG00000'")[0]?.values[0]?.[0] || 0;
-    const pendingApps = db.exec("SELECT COUNT(*) FROM mg_membership_applications WHERE status = 'PENDING'")[0]?.values[0]?.[0] || 0;
-    const pendingWithdrawals = db.exec("SELECT COUNT(*) FROM mg_incentive_withdrawal_requests WHERE cash_paid_status = 'UNPAID'")[0]?.values[0]?.[0] || 0;
+    const totalMembers = Number(db.exec("SELECT COUNT(*) FROM mg_members WHERE member_id != 'MG00000'")[0]?.values[0]?.[0] || 0);
+    const activeMembers = Number(db.exec("SELECT COUNT(*) FROM mg_members WHERE membership_status = 'ACTIVE' AND member_id != 'MG00000'")[0]?.values[0]?.[0] || 0);
+    const pendingApps = Number(db.exec("SELECT COUNT(*) FROM mg_membership_applications WHERE status = 'PENDING'")[0]?.values[0]?.[0] || 0);
+    const legacyPendingWithdrawals = Number(db.exec("SELECT COUNT(*) FROM mg_incentive_withdrawal_requests WHERE cash_paid_status = 'UNPAID'")[0]?.values[0]?.[0] || 0);
     const solvency = mgSeniorityQueueService.getSolvencyOverview();
+
+    // Real wallet liability totals directly from mg_unified_wallets
+    const walletRow = db.exec(`
+      SELECT
+        ROUND(COALESCE(SUM(shopping_cash_balance), 0), 2),
+        ROUND(COALESCE(SUM(mg_coin_balance), 0), 2),
+        ROUND(COALESCE(SUM(withdrawal_cash_balance), 0), 2)
+      FROM mg_unified_wallets
+    `)[0]?.values[0] || [0, 0, 0];
+
+    // Real Multi-Plan & Consolidated statistics directly from Multi-Plan tables
+    const plansList = mgMultiPlanService.listPlans({ includeInactive: true });
+    const planPendingWithdrawals = Number(
+      db.exec("SELECT COUNT(*) FROM mg_plan_upgrade_requests WHERE cash_paid_status = 'UNPAID'")[0]?.values[0]?.[0] || 0
+    );
+
+    const planBreakdown = plansList.map((p) => {
+      const feesCollected = Number(
+        db.exec(
+          "SELECT ROUND(COALESCE(SUM(joining_amount), 0), 2) FROM mg_member_plan_enrollments WHERE plan_id = ? AND payment_status = 'APPROVED'",
+          [p.plan_id]
+        )[0]?.values[0]?.[0] || 0
+      );
+      const slotsOpened = Number(
+        db.exec('SELECT COUNT(*) FROM mg_plan_slot_records WHERE plan_id = ?', [p.plan_id])[0]?.values[0]?.[0] || 0
+      );
+      const slotIncentiveApproved = Number(
+        db.exec(
+          "SELECT ROUND(COALESCE(SUM(incentive_amount), 0), 2) FROM mg_plan_slot_records WHERE plan_id = ? AND admin_review_status = 'APPROVED' AND payment_status != 'CASH_PAID'",
+          [p.plan_id]
+        )[0]?.values[0]?.[0] || 0
+      );
+      const slotIncentivePaid = Number(
+        db.exec(
+          "SELECT ROUND(COALESCE(SUM(incentive_amount), 0), 2) FROM mg_plan_slot_records WHERE plan_id = ? AND payment_status = 'CASH_PAID'",
+          [p.plan_id]
+        )[0]?.values[0]?.[0] || 0
+      );
+      const planRefCredited = Number(
+        db.exec(
+          "SELECT ROUND(COALESCE(SUM(commission_amount), 0), 2) FROM mg_plan_referral_attributions WHERE plan_id = ? AND commission_status IN ('CREDITED', 'PAID')",
+          [p.plan_id]
+        )[0]?.values[0]?.[0] || 0
+      );
+      const totalEnrollments = Number(
+        db.exec('SELECT COUNT(*) FROM mg_member_plan_enrollments WHERE plan_id = ?', [p.plan_id])[0]?.values[0]?.[0] || 0
+      );
+      const graceCount = Number(
+        db.exec("SELECT COUNT(*) FROM mg_member_plan_enrollments WHERE plan_id = ? AND enrollment_status = 'GRACE_PERIOD'", [p.plan_id])[0]?.values[0]?.[0] || 0
+      );
+
+      return {
+        planId: p.plan_id,
+        planCode: p.plan_code,
+        planName: p.plan_name,
+        status: p.status,
+        joiningAmount: Number(p.joining_amount),
+        totalEnrollments,
+        activeMembers: Number(p.stats?.activeMembers || 0),
+        graceMembers: graceCount,
+        pendingApprovals: Number(p.stats?.pendingApprovals || 0),
+        expiredMembers: Number(p.stats?.expiredMembers || 0),
+        feesCollected,
+        slotsOpened,
+        slotIncentiveApproved,
+        slotIncentivePaid,
+        referralCommissionCredited: planRefCredited,
+      };
+    });
+
+    const multiPlanTotals = planBreakdown.reduce(
+      (acc, r) => {
+        acc.totalEnrollments += r.totalEnrollments;
+        acc.activeEnrollments += r.activeMembers;
+        acc.graceEnrollments += r.graceMembers;
+        acc.pendingPlanApprovals += r.pendingApprovals;
+        acc.expiredEnrollments += r.expiredMembers;
+        acc.totalPlanFeesCollected = Math.round((acc.totalPlanFeesCollected + r.feesCollected) * 100) / 100;
+        acc.totalPlanSlotsOpened += r.slotsOpened;
+        acc.totalPlanSlotIncentiveApproved = Math.round((acc.totalPlanSlotIncentiveApproved + r.slotIncentiveApproved) * 100) / 100;
+        acc.totalPlanSlotIncentivePaid = Math.round((acc.totalPlanSlotIncentivePaid + r.slotIncentivePaid) * 100) / 100;
+        acc.totalPlanReferralCredited = Math.round((acc.totalPlanReferralCredited + r.referralCommissionCredited) * 100) / 100;
+        return acc;
+      },
+      {
+        totalPlans: plansList.length,
+        activePlans: plansList.filter((p) => p.status === 'ACTIVE').length,
+        totalEnrollments: 0,
+        activeEnrollments: 0,
+        graceEnrollments: 0,
+        pendingPlanApprovals: 0,
+        expiredEnrollments: 0,
+        totalPlanFeesCollected: 0,
+        totalPlanSlotsOpened: 0,
+        totalPlanSlotIncentiveApproved: 0,
+        totalPlanSlotIncentivePaid: 0,
+        totalPlanReferralCredited: 0,
+      }
+    );
 
     res.json({
       success: true,
@@ -401,9 +500,19 @@ mgApiRouter.get('/admin/dashboard-stats', requireUnifiedAdminAuth, (req, res) =>
         totalMembers,
         activeMembers,
         pendingApplications: pendingApps,
-        pendingWithdrawals,
-        solvency
-      }
+        pendingPlanApprovals: multiPlanTotals.pendingPlanApprovals,
+        pendingWithdrawals: legacyPendingWithdrawals + planPendingWithdrawals,
+        solvency,
+        walletsSummary: {
+          totalShoppingCash: Number(walletRow[0] || 0),
+          totalMgCoins: Number(walletRow[1] || 0),
+          totalWithdrawalCash: Number(walletRow[2] || 0),
+        },
+        multiPlan: {
+          ...multiPlanTotals,
+          planBreakdown,
+        },
+      },
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

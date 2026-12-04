@@ -304,7 +304,6 @@ apiRouter.post('/auth/register', (req, res) => {
       role: 'customer',
       customerCode: internalCustRef,
       memberId: '',
-      b5MemberId: '',
       referralCode: '',
       referredBy: finalReferredBy,
       sponsorId,
@@ -2686,7 +2685,7 @@ apiRouter.post('/customer/coin-requests', (req, res) => {
       customerName,
       customerPhone,
       customerEmail,
-      b5Id,
+      mgMemberRefId,
       coins,
       reason,
       requestedBy,
@@ -2721,7 +2720,7 @@ apiRouter.post('/customer/coin-requests', (req, res) => {
       customerName: targetCustomerName || 'Valued Customer',
       customerPhone: customerPhone || '',
       customerEmail: customerEmail || '',
-      b5Id: b5Id || '',
+      mgMemberRefId: mgMemberRefId || '',
       coins: coinAmount,
       reason: reason.trim(),
       requestedBy: requestedBy || targetCustomerName || 'Customer',
@@ -3266,36 +3265,8 @@ apiRouter.get('/wallet/referrals/:userId', (req, res) => {
   }
 });
 
-// 6. B5 Single Sign-On (SSO) Handshake
-apiRouter.post('/auth/mg-session-token', (req, res) => {
-  try {
-    const { userId, mobile } = req.body;
-    const lookupKey = userId || mobile;
-    if (!lookupKey) return res.status(400).json({ success: false, error: 'User ID or Mobile is required.' });
-    const user = membershipService._resolveSponsorUser(lookupKey) || dbService.findUserById(lookupKey) || dbService.findUserByPhone(lookupKey);
-    if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
-
-    const memberId = user.memberId || (user.customerCode ? 'MC' + String(user.customerCode).replace(/\D/g, '') : `MC${user.id}`);
-    const ssoTicket = membershipService.generateB5SsoTicket(user);
-
-    // Set B5 member cookie for seamless access to B5 static portal and APIs
-    res.cookie('b5_member_token', ssoTicket, { path: '/', httpOnly: false, sameSite: 'lax' });
-
-    const redirectUrl = `/membership)}&member_id=${encodeURIComponent(memberId)}&name=${encodeURIComponent(user.name)}&mobile=${encodeURIComponent(user.mobile)}`;
-    res.json({
-      success: true,
-      memberId,
-      ssoTicket,
-      redirectUrl,
-      ssoUrl: redirectUrl,
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
 // -------------------------------------------------------------
-// 7. Sovereign B5 Member Portal APIs
+// 6. Legacy Member Portal APIs (Cleaned — Independent of legacy systems)
 // -------------------------------------------------------------
 apiRouter.get('/member/dashboard/:id', (req, res) => {
   try {
@@ -3315,10 +3286,10 @@ apiRouter.get('/member/dashboard/:id', (req, res) => {
         email: prof.email,
         status: prof.membershipStatus === 'REJECTED' ? 'Rejected' : 'Active',
         referralId: memberId,
-        currentLevel: prof.b5Level || 1,
+        currentLevel: prof.mgLevel || 1,
       },
       levelProgress: {
-        currentLevel: prof.b5Level || 1,
+        currentLevel: prof.mgLevel || 1,
         totalLevels: 7,
       },
       downlineCount: 0,
@@ -3376,10 +3347,10 @@ apiRouter.get('/member/profile/:id', (req, res) => {
         email: prof.email,
         status: prof.membershipStatus === 'REJECTED' ? 'Rejected' : 'Active',
         referralId: memberId,
-        currentLevel: prof.b5Level || 1,
+        currentLevel: prof.mgLevel || 1,
       },
       levelProgress: {
-        currentLevel: prof.b5Level || 1,
+        currentLevel: prof.mgLevel || 1,
         totalLevels: 7,
       },
       downlineCount: 0,
@@ -3458,7 +3429,7 @@ apiRouter.get('/member/messages/:id', (req, res) => {
 });
 
 // =============================================================================
-// MAGIZH + B5: COMPLETE MEMBERSHIP, LEVEL UPGRADE, SENIORITY & INCENTIVE APIS
+// MAGIZH + MG: COMPLETE MEMBERSHIP, LEVEL UPGRADE, SENIORITY & INCENTIVE APIS
 // =============================================================================
 
 // 1. Get all dynamic membership levels

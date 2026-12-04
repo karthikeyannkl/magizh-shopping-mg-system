@@ -236,7 +236,7 @@ export const CartPage: React.FC<CartPageProps> = ({
           {/* Coupon Code Box */}
           <div className="bg-white rounded-2xl border border-cream-300 p-4 shadow-2xs space-y-3">
             <div className="flex items-center gap-2">
-              <Tag className="w-4 h-4 text-b5-600" />
+              <Tag className="w-4 h-4 text-mgcoin-600" />
               <h2 className="text-xs font-extrabold text-darkbrown-900 uppercase tracking-tight">
                 Apply Coupon Code
               </h2>
@@ -321,15 +321,15 @@ export const CartPage: React.FC<CartPageProps> = ({
                       <div
                         key={c.code}
                         onClick={() => handleApplyCoupon(c.code)}
-                        className="p-2 border border-dashed border-b5-300 rounded-xl bg-b5-50/50 hover:bg-b5-50 cursor-pointer text-xs flex justify-between items-center transition-colors"
+                        className="p-2 border border-dashed border-mgcoin-300 rounded-xl bg-mgcoin-50/50 hover:bg-mgcoin-50 cursor-pointer text-xs flex justify-between items-center transition-colors"
                       >
                         <div>
-                          <span className="font-mono font-black text-b5-800 text-[11px]">
+                          <span className="font-mono font-black text-mgcoin-800 text-[11px]">
                             {c.code}
                           </span>
                           <p className="text-[10px] text-gray-600">{c.description}</p>
                         </div>
-                        <span className="text-[10px] font-bold text-b5-700 hover:underline">
+                        <span className="text-[10px] font-bold text-mgcoin-700 hover:underline">
                           Tap to Apply
                         </span>
                       </div>
@@ -361,7 +361,7 @@ export const CartPage: React.FC<CartPageProps> = ({
 
               <div className="flex justify-between text-gray-600">
                 <span>Eligible Merchandise for MG Coins</span>
-                <span className="font-bold text-b5-800">₹{eligibleAmount}</span>
+                <span className="font-bold text-mgcoin-800">₹{eligibleAmount}</span>
               </div>
 
               <div className="flex justify-between text-gray-600">
@@ -395,7 +395,7 @@ export const CartPage: React.FC<CartPageProps> = ({
 
             <button
               onClick={() => onProceedToCheckout(activeAppliedCoupon || undefined)}
-              className="w-full py-3 bg-gradient-to-r from-b5-600 to-b5-700 hover:from-b5-700 hover:to-b5-800 text-white rounded-2xl text-xs sm:text-sm font-black shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
+              className="w-full py-3 bg-gradient-to-r from-mgcoin-600 to-mgcoin-700 hover:from-mgcoin-700 hover:to-mgcoin-800 text-white rounded-2xl text-xs sm:text-sm font-black shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2"
             >
               <span>Proceed to Checkout</span>
               <ArrowRight className="w-4 h-4" />

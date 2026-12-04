@@ -273,7 +273,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="bg-b5-600 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+              <span className="bg-mgcoin-600 text-white text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                 Authorized Franchise Network
               </span>
             </div>
@@ -288,7 +288,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
           <div className="bg-white/10 backdrop-blur-md px-4 py-3 rounded-2xl border border-white/20 text-center shrink-0">
             <span className="text-[10px] text-cream-200 uppercase font-bold block">Your Available Coins</span>
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
-              <Coins className="w-5 h-5 text-b5-400" />
+              <Coins className="w-5 h-5 text-mgcoin-400" />
               <span className="text-2xl font-black text-white font-mono">{coinBalance}</span>
             </div>
             <span className="text-[10px] text-amber-300 font-bold block">1 MG Coin = ₹1 Discount</span>
@@ -417,10 +417,10 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-b5-700 uppercase font-bold block">
+                      <span className="text-[10px] text-mgcoin-700 uppercase font-bold block">
                         Coins Redeemed
                       </span>
-                      <span className="text-sm font-black text-b5-700 font-mono flex items-center gap-1">
+                      <span className="text-sm font-black text-mgcoin-700 font-mono flex items-center gap-1">
                         <Coins className="w-3.5 h-3.5" />
                         {bill.coinsToRedeem} MG
                       </span>
@@ -487,7 +487,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                           </>
                         ) : (
                           <>
-                            <CreditCard className="w-4 h-4 text-b5-400" />
+                            <CreditCard className="w-4 h-4 text-mgcoin-400" />
                             <span>Proceed to Pay (₹{bill.payableAmount})</span>
                             <ChevronRight className="w-4 h-4" />
                           </>
@@ -515,8 +515,8 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                 <X className="w-5 h-5" />
               </button>
               <div className="flex items-center gap-2">
-                <Store className="w-4 h-4 text-b5-400" />
-                <span className="text-[10px] font-bold uppercase tracking-wider text-b5-300">
+                <Store className="w-4 h-4 text-mgcoin-400" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-mgcoin-300">
                   Store Counter Checkout
                 </span>
               </div>
@@ -541,7 +541,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                   <span>Original Purchase Amount:</span>
                   <span className="font-mono font-bold text-darkbrown-900">₹{activeBillModal.billAmount}</span>
                 </div>
-                <div className="flex justify-between text-b5-800 font-bold">
+                <div className="flex justify-between text-mgcoin-800 font-bold">
                   <span>MG Coins Redeemed (1 MG Coin = ₹1):</span>
                   <span className="font-mono">-₹{activeBillModal.coinsToRedeem} ({activeBillModal.coinsToRedeem} Coins)</span>
                 </div>
@@ -593,7 +593,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                             ₹{activeBillModal.payableAmount}
                           </span>
                         </div>
-                        <div className="flex justify-between text-b5-800 font-bold pt-1 border-t border-emerald-200">
+                        <div className="flex justify-between text-mgcoin-800 font-bold pt-1 border-t border-emerald-200">
                           <span>MG Coins Redeemed:</span>
                           <span className="font-mono">{activeBillModal.coinsToRedeem} MG Coins (Deducted)</span>
                         </div>
@@ -652,7 +652,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                             <span className="font-mono font-bold text-blue-900">{activeBillModal.utrNumber}</span>
                           </div>
                         )}
-                        <div className="flex justify-between text-b5-800 font-bold pt-1 border-t border-amber-200">
+                        <div className="flex justify-between text-mgcoin-800 font-bold pt-1 border-t border-amber-200">
                           <span>Coins Reserved:</span>
                           <span>{activeBillModal.coinsToRedeem} MG Coins (will be debited upon cashier approval)</span>
                         </div>
@@ -907,7 +907,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                   <span className="text-gray-500">Original Bill:</span>
                   <span className="font-bold">₹{completedBillReceipt.billAmount}</span>
                 </div>
-                <div className="flex justify-between text-b5-700 font-black">
+                <div className="flex justify-between text-mgcoin-700 font-black">
                   <span>MG Coins Used:</span>
                   <span>-₹{completedBillReceipt.coinsToRedeem} ({completedBillReceipt.coinsToRedeem} Coins)</span>
                 </div>
@@ -942,7 +942,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
               : 'bg-white text-gray-700 border border-cream-300 hover:bg-cream-50'
           }`}
         >
-          <Store className="w-4 h-4 text-b5-400" />
+          <Store className="w-4 h-4 text-mgcoin-400" />
           <span>Browse Partner Stores ({filteredPartners.length})</span>
         </button>
 
@@ -957,7 +957,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
               : 'bg-white text-gray-700 border border-cream-300 hover:bg-cream-50'
           }`}
         >
-          <Receipt className="w-4 h-4 text-b5-400" />
+          <Receipt className="w-4 h-4 text-mgcoin-400" />
           <span>My In-Store Purchase History ({pastBills.length})</span>
         </button>
       </div>
@@ -1014,7 +1014,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                     </p>
 
                     <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
-                      <span className="bg-b5-50 text-b5-800 border border-b5-200 px-2 py-0.5 rounded-lg font-bold">
+                      <span className="bg-mgcoin-50 text-mgcoin-800 border border-mgcoin-200 px-2 py-0.5 rounded-lg font-bold">
                         Redeem up to {shop.partnerRedemptionCapPercentage || 50}% Coins
                       </span>
                       <span className="bg-amber-50 text-amber-900 border border-amber-200 px-2 py-0.5 rounded-lg font-bold flex items-center gap-1">
@@ -1035,7 +1035,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                       onClick={() => setSelectedStoreModal(shop)}
                       className="px-4 py-2 bg-gradient-to-r from-magizh-800 to-magizh-900 hover:from-magizh-900 hover:to-black text-white rounded-xl text-xs font-black shadow-sm transition-all flex items-center gap-1.5"
                     >
-                      <Store className="w-3.5 h-3.5 text-b5-400" />
+                      <Store className="w-3.5 h-3.5 text-mgcoin-400" />
                       <span>View Store Details</span>
                     </button>
                   </div>
@@ -1105,8 +1105,8 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                       <span className="text-xs font-black text-darkbrown-900">₹{b.originalBillAmount || b.billAmount}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-b5-700 block font-bold">Coins Redeemed</span>
-                      <span className="text-xs font-black text-b5-700">-{b.coinsToRedeem} MG Coins</span>
+                      <span className="text-[10px] text-mgcoin-700 block font-bold">Coins Redeemed</span>
+                      <span className="text-xs font-black text-mgcoin-700">-{b.coinsToRedeem} MG Coins</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-emerald-700 block font-bold">Paid at Store</span>
@@ -1149,8 +1149,8 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                 <X className="w-5 h-5" />
               </button>
               <div className="flex items-center gap-2">
-                <Store className="w-4 h-4 text-b5-400" />
-                <span className="text-[10px] font-bold uppercase tracking-wider text-b5-300">
+                <Store className="w-4 h-4 text-mgcoin-400" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-mgcoin-300">
                   Authorized Partner Franchise Store
                 </span>
               </div>
@@ -1239,18 +1239,18 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
               </div>
 
               {/* MG Coin Privilege Info */}
-              <div className="bg-gradient-to-br from-b5-50 to-amber-50 p-4 rounded-2xl border border-b5-200 space-y-2">
+              <div className="bg-gradient-to-br from-mgcoin-50 to-amber-50 p-4 rounded-2xl border border-mgcoin-200 space-y-2">
                 <h4 className="font-black text-darkbrown-900 uppercase text-[11px] flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-b5-600" />
+                  <Sparkles className="w-4 h-4 text-mgcoin-600" />
                   <span>MG Coin Benefits at this Store:</span>
                 </h4>
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  <div className="bg-white p-2.5 rounded-xl border border-b5-200">
+                  <div className="bg-white p-2.5 rounded-xl border border-mgcoin-200">
                     <span className="text-gray-500 block text-[10px]">Redemption Cap</span>
-                    <span className="font-black text-b5-900 text-sm">Up to {selectedStoreModal.partnerRedemptionCapPercentage || 50}%</span>
+                    <span className="font-black text-mgcoin-900 text-sm">Up to {selectedStoreModal.partnerRedemptionCapPercentage || 50}%</span>
                     <span className="text-[9px] text-gray-500 block">Use MG Coins for up to half bill</span>
                   </div>
-                  <div className="bg-white p-2.5 rounded-xl border border-b5-200">
+                  <div className="bg-white p-2.5 rounded-xl border border-mgcoin-200">
                     <span className="text-gray-500 block text-[10px]">Bonus Multiplier</span>
                     <span className="font-black text-amber-900 text-sm">{selectedStoreModal.specialCoinBonusMultiplier || 1.5}x Multiplier</span>
                     <span className="text-[9px] text-gray-500 block">Earn extra coins on visits</span>

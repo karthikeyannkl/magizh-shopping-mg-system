@@ -80,7 +80,7 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
       {/* Top Brand Announcement Bar */}
       <div className="bg-gradient-to-r from-magizh-900 via-magizh-800 to-darkbrown-900 text-white text-xs px-2.5 sm:px-3 py-1 sm:py-1.5 flex items-center justify-between overflow-hidden">
         <div className="flex items-center space-x-1.5 sm:space-x-2 min-w-0 flex-1 mr-2">
-          <span className="bg-b5-600 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-bold uppercase tracking-wider shrink-0">
+          <span className="bg-mgcoin-600 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-bold uppercase tracking-wider shrink-0">
             MG Rewards
           </span>
           <span className="truncate text-[10px] sm:text-xs text-cream-100">
@@ -107,7 +107,7 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
               <span className="font-extrabold text-base sm:text-lg tracking-tight text-magizh-900">
                 MAGIZH
               </span>
-              <span className="text-[9px] sm:text-xs uppercase font-bold tracking-widest text-b5-700 bg-b5-100 px-1 sm:px-1.5 py-0.5 rounded shrink-0">
+              <span className="text-[9px] sm:text-xs uppercase font-bold tracking-widest text-mgcoin-700 bg-mgcoin-100 px-1 sm:px-1.5 py-0.5 rounded shrink-0">
                 SHOPPING
               </span>
             </div>
@@ -326,7 +326,7 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
                       }}
                       className="w-full text-left px-4 py-2 text-xs flex items-center gap-2.5 hover:bg-cream-100 text-darkbrown-900 font-semibold transition-colors"
                     >
-                      <Coins className="w-4 h-4 text-b5-600 shrink-0" />
+                      <Coins className="w-4 h-4 text-mgcoin-600 shrink-0" />
                       <div className="flex items-center justify-between flex-1">
                         <span>MG Coin Wallet</span>
                         <span className="text-[10px] font-black text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-mono">

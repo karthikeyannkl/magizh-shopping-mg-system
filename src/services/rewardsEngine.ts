@@ -1,5 +1,5 @@
 // Core MG Coin Rewards Engine & Verification Rules
-import { B5CoinAccount, B5Transaction, CoinRuleConfig, Order, OrderStatus, Product, ProductCoinRedemption } from '../types';
+import { MgCoinAccount, MgCoinTransaction, CoinRuleConfig, Order, OrderStatus, Product, ProductCoinRedemption } from '../types';
 
 export const DEFAULT_COIN_RULES: CoinRuleConfig = {
   coinToInrRate: 1, // 1 MG Coin = ₹1
@@ -116,15 +116,15 @@ export function calculateRewardCoins(
  * Throws error or returns failure if balance is inadequate or redemption exceeds cap.
  */
 export function processCoinDeduction(
-  account: B5CoinAccount,
+  account: MgCoinAccount,
   coinsToDeduct: number,
   eligibleMerchandiseAmount: number,
   orderNumber: string,
   capPercentage: number = 50
 ): {
   success: boolean;
-  updatedAccount: B5CoinAccount;
-  transaction?: B5Transaction;
+  updatedAccount: MgCoinAccount;
+  transaction?: MgCoinTransaction;
   error?: string;
 } {
   const validation = validateCoinRedemption(
@@ -152,7 +152,7 @@ export function processCoinDeduction(
   const newAvailable = account.availableBalance - coinsToDeduct;
   const newRedeemed = account.totalRedeemed + coinsToDeduct;
 
-  const transaction: B5Transaction = {
+  const transaction: MgCoinTransaction = {
     id: `TXN-COIN-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     customerId: account.customerId,
     orderNumber,
@@ -164,7 +164,7 @@ export function processCoinDeduction(
     status: 'completed',
   };
 
-  const updatedAccount: B5CoinAccount = {
+  const updatedAccount: MgCoinAccount = {
     ...account,
     availableBalance: newAvailable,
     totalRedeemed: newRedeemed,
@@ -181,13 +181,13 @@ export function processCoinDeduction(
  * Atomic simulation: Reverses redeemed coins when an order is cancelled or refunded.
  */
 export function processOrderCancellationReversal(
-  account: B5CoinAccount,
+  account: MgCoinAccount,
   order: Order
 ): {
-  updatedAccount: B5CoinAccount;
-  transactions: B5Transaction[];
+  updatedAccount: MgCoinAccount;
+  transactions: MgCoinTransaction[];
 } {
-  const transactions: B5Transaction[] = [];
+  const transactions: MgCoinTransaction[] = [];
   let updatedAccount = { ...account };
 
   // 1. If coins were redeemed on this order, reverse them back to customer balance
@@ -195,7 +195,7 @@ export function processOrderCancellationReversal(
     const restoredBalance = updatedAccount.availableBalance + order.coinsRedeemed;
     const reducedRedeemed = Math.max(0, updatedAccount.totalRedeemed - order.coinsRedeemed);
 
-    const refundTxn: B5Transaction = {
+    const refundTxn: MgCoinTransaction = {
       id: `TXN-REV-${Date.now()}-1`,
       customerId: account.customerId,
       orderId: order.id,
@@ -222,7 +222,7 @@ export function processOrderCancellationReversal(
     const adjustedEarned = Math.max(0, updatedAccount.totalEarned - order.rewardCoinsEarned);
     const newReversed = updatedAccount.reversedBalance + order.rewardCoinsEarned;
 
-    const clawbackTxn: B5Transaction = {
+    const clawbackTxn: MgCoinTransaction = {
       id: `TXN-CLAW-${Date.now()}-2`,
       customerId: account.customerId,
       orderId: order.id,
@@ -261,12 +261,12 @@ export function processOrderCancellationReversal(
  * Enforces duplicate credit prevention.
  */
 export function creditOrderCompletionReward(
-  account: B5CoinAccount,
+  account: MgCoinAccount,
   order: Order
 ): {
   success: boolean;
-  updatedAccount: B5CoinAccount;
-  transaction?: B5Transaction;
+  updatedAccount: MgCoinAccount;
+  transaction?: MgCoinTransaction;
   orderUpdated: Order;
   message: string;
 } {
@@ -293,7 +293,7 @@ export function creditOrderCompletionReward(
   const newEarned = account.totalEarned + coinsToCredit;
   const newPending = Math.max(0, account.pendingBalance - coinsToCredit);
 
-  const transaction: B5Transaction = {
+  const transaction: MgCoinTransaction = {
     id: `TXN-REWARD-${Date.now()}`,
     customerId: account.customerId,
     orderId: order.id,
@@ -306,7 +306,7 @@ export function creditOrderCompletionReward(
     status: 'completed',
   };
 
-  const updatedAccount: B5CoinAccount = {
+  const updatedAccount: MgCoinAccount = {
     ...account,
     availableBalance: newAvailable,
     totalEarned: newEarned,
@@ -358,8 +358,8 @@ export function calculateProductWiseMaxRedemption(
   const breakdown: ProductCoinBreakdown[] = cartItems.map((item) => {
     const prod = prodMap.get(item.productId);
     const itemSubtotal = item.price * item.quantity;
-    const percentage = prod?.b5CoinRedemptionPercentage !== undefined
-      ? prod.b5CoinRedemptionPercentage
+    const percentage = prod?.mgCoinRedemptionPercentage !== undefined
+      ? prod.mgCoinRedemptionPercentage
       : defaultCapPercentage;
     const maxCoinsForProduct = Math.floor(itemSubtotal * (percentage / 100));
     totalMaxCapAllowed += maxCoinsForProduct;

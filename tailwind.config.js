@@ -20,7 +20,7 @@ export default {
           900: '#14532D',
           950: '#052E16',
         },
-        b5: {
+        mgcoin: {
           50: '#FFF7ED',
           100: '#FFEDD5',
           200: '#FED7AA',

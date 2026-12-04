@@ -13,7 +13,7 @@ import crypto from 'crypto';
 import { getDb, persistDatabase, dbService } from './db.js';
 import { initSenioritySchema, seniorityQueueService } from './services/seniorityQueueService.js';
 
-const SSO_SECRET = process.env.SSO_SECRET || 'MAGIZH_B5_UNIFIED_SSO_SECRET_2026';
+const SSO_SECRET = process.env.SSO_SECRET || 'MAGIZH_MG_UNIFIED_SSO_SECRET_2026';
 
 /**
  * Initializes all tables required for Unified Membership, Three-Wallet System,
@@ -53,7 +53,7 @@ export function initMembershipSchema() {
         email TEXT NOT NULL,
         sponsor_id TEXT,
         sponsor_name TEXT,
-        plan_name TEXT NOT NULL DEFAULT 'B5 Prime Membership',
+        plan_name TEXT NOT NULL DEFAULT 'MG Starter Membership',
         joining_amount REAL NOT NULL DEFAULT 1100.0,
         shopping_cash_credit REAL NOT NULL DEFAULT 1000.0,
         reward_coins_credit INTEGER NOT NULL DEFAULT 1000,
@@ -513,7 +513,7 @@ export const membershipService = {
         status, b5_activated, commission_paid, created_at
       ) VALUES (
         ?, ?, ?, ?, ?, ?, ?, ?,
-        'B5 Prime Membership', 1100.0, 1000.0, 1000, 100.0,
+        'MG Starter Membership', 1100.0, 1000.0, 1000, 100.0,
         100.0, ?, ?, ?, ?,
         'PENDING_APPROVAL', 0, 0, ?
       )
@@ -688,12 +688,12 @@ export const membershipService = {
       }
     }
 
-    // 7. B5 Member Activation
+    // 7. MG Member Activation
     try {
-      this._activateB5MemberProfile(app);
+      this._activateMgMemberProfile(app);
       db.run("UPDATE membership_applications SET b5_activated = 1 WHERE id = ?", [appId]);
     } catch (err) {
-      console.warn('[Unified Membership] B5 profile auto-sync note:', err.message);
+      console.warn('[Unified Membership] MG profile activation note:', err.message);
     }
 
     // 8. Assign Sequential Level 1 Seniority Number & Evaluate Slots
@@ -725,7 +725,7 @@ export const membershipService = {
       rewardCoinsCredited: 1000,
       commissionAwarded,
       sponsor: sponsorDetails,
-      b5Activated: true,
+      mgActivated: true,
       seniority: seniorityInfo,
       message: `Membership for ${app.name} successfully activated! Wallets credited.`,
     };
@@ -1377,7 +1377,6 @@ export const membershipService = {
       role: u.role,
       memberId,
       customerCode: u.customer_code,
-      b5MemberId: u.b5_member_id || memberId,
       referralCode,
       referralLink,
       sponsor,
@@ -1393,8 +1392,8 @@ export const membershipService = {
         ifscCode: u.ifsc_code || '',
         upiId: u.upi_id || '',
       },
-      b5Level: u.b5_level || 1,
-      b5Status: u.b5_status || 'ACTIVE',
+      mgLevel: u.b5_level || 1,
+      mgStatus: u.b5_status || 'ACTIVE',
       createdAt: u.created_at,
     };
   },
@@ -1449,42 +1448,6 @@ export const membershipService = {
     db.run("UPDATE users SET addresses_json = ? WHERE id = ?", [jsonStr, userId]);
     persistDatabase();
     return this.getUserProfile(userId);
-  },
-
-  // ---------------------------------------------------------------------------
-  // 8. B5 Single Sign-On (SSO) Handshake
-  // ---------------------------------------------------------------------------
-  generateB5SsoTicket(user) {
-    if (!user || !user.id) throw new Error('Valid user required for SSO.');
-    const memberId = user.memberId || user.member_id || (user.customerCode ? 'MC' + String(user.customerCode).replace(/\D/g, '') : `MC${user.id}`);
-    const payload = {
-      sub: user.id,
-      memberId,
-      member_id: memberId,
-      name: user.name,
-      mobile: user.mobile,
-      email: user.email,
-      role: 'member',
-      iat: Math.floor(Date.now() / 1000),
-      exp: Math.floor(Date.now() / 1000) + 120, // 2-minute ticket validity
-    };
-    const b64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    const sig = crypto.createHmac('sha256', SSO_SECRET).update(b64).digest('base64url');
-    return `${b64}.${sig}`;
-  },
-
-  verifyB5SsoTicket(ticket) {
-    if (!ticket || typeof ticket !== 'string' || !ticket.includes('.')) return null;
-    const [b64, sig] = ticket.split('.');
-    const expected = crypto.createHmac('sha256', SSO_SECRET).update(b64).digest('base64url');
-    if (sig !== expected) return null;
-    try {
-      const payload = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8'));
-      if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
-      return payload;
-    } catch (_) {
-      return null;
-    }
   },
 
   // ---------------------------------------------------------------------------
@@ -1592,9 +1555,8 @@ export const membershipService = {
     return null;
   },
 
-  _activateB5MemberProfile(app) {
-    // If local B5 SQLite ledger exists or Cloudflare D1 adapter is configured, sync record
-    console.log(`[Unified Membership] Synchronized B5 Profile for member ${app.name} (${app.memberId}, Level 1 Active).`);
+  _activateMgMemberProfile(app) {
+    console.log(`[Unified Membership] Activated MG Profile for member ${app.name} (${app.memberId}, Level 1 Active).`);
   },
 
   _mapApplicationRow(cols, row) {
@@ -1622,7 +1584,7 @@ export const membershipService = {
       rejectionReason: obj.rejection_reason,
       reviewedBy: obj.reviewed_by,
       reviewedAt: obj.reviewed_at,
-      b5Activated: obj.b5_activated === 1,
+      mgActivated: obj.b5_activated === 1,
       commissionPaid: obj.commission_paid === 1,
       createdAt: obj.created_at,
     };

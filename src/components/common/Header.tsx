@@ -48,7 +48,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onNavigate, onOpenAu
       {/* Top Brand Announcement Bar */}
       <div className="bg-gradient-to-r from-magizh-900 via-magizh-800 to-darkbrown-900 text-white text-xs px-3 py-1.5 flex items-center justify-between">
         <div className="flex items-center space-x-2 truncate">
-          <span className="bg-b5-600 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider">
+          <span className="bg-mgcoin-600 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider">
             MG Rewards
           </span>
           <span className="truncate">Earn up to 5% MG Coins on all Traditional Millets &amp; Cold-Pressed Oils!</span>
@@ -73,7 +73,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onNavigate, onOpenAu
               <span className="font-extrabold text-lg tracking-tight text-magizh-900">
                 MAGIZH
               </span>
-              <span className="text-xs uppercase font-bold tracking-widest text-b5-700 bg-b5-100 px-1.5 py-0.5 rounded">
+              <span className="text-xs uppercase font-bold tracking-widest text-mgcoin-700 bg-mgcoin-100 px-1.5 py-0.5 rounded">
                 SHOPPING
               </span>
             </div>
@@ -102,15 +102,15 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onNavigate, onOpenAu
           {/* MG Coin Wallet Badge */}
           <button
             onClick={() => onNavigate('wallet')}
-            className="flex items-center gap-1.5 bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 hover:border-b5-400 px-2.5 py-1.5 rounded-full shadow-sm hover:shadow transition-all group"
+            className="flex items-center gap-1.5 bg-gradient-to-r from-mgcoin-50 to-amber-50 border border-mgcoin-200 hover:border-mgcoin-400 px-2.5 py-1.5 rounded-full shadow-sm hover:shadow transition-all group"
             title="Click to view MG Coin Wallet"
           >
-            <div className="w-6 h-6 rounded-full bg-gradient-to-br from-b5-500 to-b5-700 text-white flex items-center justify-center shadow-inner group-hover:rotate-12 transition-transform">
+            <div className="w-6 h-6 rounded-full bg-gradient-to-br from-mgcoin-500 to-mgcoin-700 text-white flex items-center justify-center shadow-inner group-hover:rotate-12 transition-transform">
               <Coins className="w-3.5 h-3.5" />
             </div>
             <div className="text-left pr-1">
-              <span className="text-[10px] block font-semibold text-b5-800 leading-none">MG Coins</span>
-              <span className="text-xs font-black text-b5-700 leading-tight">
+              <span className="text-[10px] block font-semibold text-mgcoin-800 leading-none">MG Coins</span>
+              <span className="text-xs font-black text-mgcoin-700 leading-tight">
                 {coinAccount.availableBalance}
               </span>
             </div>
@@ -124,7 +124,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onNavigate, onOpenAu
           >
             <ShoppingBag className="w-5 h-5" />
             {cartCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 bg-b5-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
+              <span className="absolute -top-0.5 -right-0.5 bg-mgcoin-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
                 {cartCount}
               </span>
             )}

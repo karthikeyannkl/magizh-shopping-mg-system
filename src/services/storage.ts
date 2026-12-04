@@ -7,8 +7,8 @@ import {
   CartItem,
   Order,
   OrderStatus,
-  B5CoinAccount,
-  B5Transaction,
+  MgCoinAccount,
+  MgCoinTransaction,
   CoinRuleConfig,
   ManualCoinRequest,
   PartnerShop,
@@ -1111,7 +1111,7 @@ export const StorageService = {
   },
 
   // MG Coins
-  getCoinAccount(customerId: string): B5CoinAccount {
+  getCoinAccount(customerId: string): MgCoinAccount {
     if (!customerId) {
       return {
         customerId: '',
@@ -1122,7 +1122,7 @@ export const StorageService = {
         reversedBalance: 0,
       };
     }
-    const accounts = getStorage<B5CoinAccount[]>(KEYS.COIN_ACCOUNTS, [
+    const accounts = getStorage<MgCoinAccount[]>(KEYS.COIN_ACCOUNTS, [
       {
         customerId: 'user-cust-1',
         availableBalance: 800,
@@ -1148,8 +1148,8 @@ export const StorageService = {
     return account;
   },
 
-  saveCoinAccount(account: B5CoinAccount): void {
-    const accounts = getStorage<B5CoinAccount[]>(KEYS.COIN_ACCOUNTS, []);
+  saveCoinAccount(account: MgCoinAccount): void {
+    const accounts = getStorage<MgCoinAccount[]>(KEYS.COIN_ACCOUNTS, []);
     const index = accounts.findIndex((a) => a.customerId === account.customerId);
     if (index >= 0) {
       accounts[index] = account;
@@ -1160,8 +1160,8 @@ export const StorageService = {
     emit('coinAccountChanged', account);
   },
 
-  getCoinTransactions(customerId?: string): B5Transaction[] {
-    const txns = getStorage<B5Transaction[]>(KEYS.COIN_TRANSACTIONS, [
+  getCoinTransactions(customerId?: string): MgCoinTransaction[] {
+    const txns = getStorage<MgCoinTransaction[]>(KEYS.COIN_TRANSACTIONS, [
       {
         id: 'TXN-SEED-01',
         customerId: 'user-cust-1',
@@ -1177,17 +1177,17 @@ export const StorageService = {
     return txns.filter((t) => t.customerId === customerId);
   },
 
-  recordCoinTransaction(txn: B5Transaction): void {
-    const txns = getStorage<B5Transaction[]>(KEYS.COIN_TRANSACTIONS, []);
+  recordCoinTransaction(txn: MgCoinTransaction): void {
+    const txns = getStorage<MgCoinTransaction[]>(KEYS.COIN_TRANSACTIONS, []);
     txns.unshift(txn);
     setStorage(KEYS.COIN_TRANSACTIONS, txns);
     emit('coinTransactionsChanged', txns);
   },
 
-  setCoinTransactions(txns: B5Transaction[]): void {
+  setCoinTransactions(txns: MgCoinTransaction[]): void {
     if (!Array.isArray(txns)) return;
-    const existing = getStorage<B5Transaction[]>(KEYS.COIN_TRANSACTIONS, []);
-    const map = new Map<string, B5Transaction>();
+    const existing = getStorage<MgCoinTransaction[]>(KEYS.COIN_TRANSACTIONS, []);
+    const map = new Map<string, MgCoinTransaction>();
     existing.forEach((t) => map.set(t.id, t));
     txns.forEach((t) => map.set(t.id, t));
     const merged = Array.from(map.values()).sort(
@@ -1232,7 +1232,7 @@ export const StorageService = {
         customerName: newReq.customerName,
         customerPhone: newReq.customerPhone,
         customerEmail: newReq.customerEmail,
-        b5Id: newReq.b5Id,
+        mgMemberRefId: newReq.mgMemberRefId,
         coins: newReq.coins,
         reason: newReq.reason,
         requestedBy: newReq.requestedBy,

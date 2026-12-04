@@ -130,8 +130,8 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
           )}
 
           {data.type === 'coin_redemption' && (
-            <div className="relative mx-auto mb-4 w-20 h-20 rounded-full bg-gradient-to-tr from-b5-500 via-amber-300 to-orange-500 p-1 shadow-xl">
-              <div className="w-full h-full rounded-full bg-gradient-to-br from-b5-700 to-darkbrown-900 flex items-center justify-center border-2 border-amber-200">
+            <div className="relative mx-auto mb-4 w-20 h-20 rounded-full bg-gradient-to-tr from-mgcoin-500 via-amber-300 to-orange-500 p-1 shadow-xl">
+              <div className="w-full h-full rounded-full bg-gradient-to-br from-mgcoin-700 to-darkbrown-900 flex items-center justify-center border-2 border-amber-200">
                 <Coins className="w-10 h-10 text-amber-300" />
               </div>
             </div>
@@ -206,7 +206,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
 
                 <div className="bg-gradient-to-b from-amber-100 to-amber-50 rounded-2xl p-3 border-2 border-amber-300">
                   <span className="text-[10px] font-black text-amber-800 block uppercase">Credited</span>
-                  <div className="flex items-center justify-center gap-0.5 text-sm sm:text-base font-black text-b5-700 mt-0.5">
+                  <div className="flex items-center justify-center gap-0.5 text-sm sm:text-base font-black text-mgcoin-700 mt-0.5">
                     <span>+</span>
                     <AnimatedCounter to={data.coinsCredited || 0} durationMs={1200} />
                   </div>
@@ -235,7 +235,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
                 <button
                   type="button"
                   onClick={handleViewWallet}
-                  className="flex-1 py-3 bg-gradient-to-r from-b5-600 to-amber-600 hover:from-b5-700 hover:to-amber-700 text-white rounded-xl text-xs font-extrabold shadow-md transition-all flex items-center justify-center gap-1.5"
+                  className="flex-1 py-3 bg-gradient-to-r from-mgcoin-600 to-amber-600 hover:from-mgcoin-700 hover:to-amber-700 text-white rounded-xl text-xs font-extrabold shadow-md transition-all flex items-center justify-center gap-1.5"
                 >
                   <Coins className="w-4 h-4" />
                   <span>View My Wallet</span>
@@ -270,7 +270,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
                 </div>
 
                 {(data.coinsUsed || 0) > 0 && (
-                  <div className="flex justify-between items-center text-b5-700 font-bold">
+                  <div className="flex justify-between items-center text-mgcoin-700 font-bold">
                     <span>MG Coins Redeemed:</span>
                     <span>-{data.coinsUsed} Coins (₹{data.coinsUsed})</span>
                   </div>
@@ -312,7 +312,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
               <div className="bg-gradient-to-r from-orange-50 to-amber-50 rounded-2xl p-4 border border-amber-200 space-y-2 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-gray-600 font-medium">MG Coins Redeemed:</span>
-                  <span className="font-black text-b5-700 text-sm">
+                  <span className="font-black text-mgcoin-700 text-sm">
                     <AnimatedCounter to={data.coinsRedeemed || 0} durationMs={1000} suffix=" Coins" />
                   </span>
                 </div>

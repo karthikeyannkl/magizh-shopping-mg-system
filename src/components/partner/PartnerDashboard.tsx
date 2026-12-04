@@ -1477,7 +1477,7 @@ export const PartnerDashboard: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-cream-200 pb-3">
             <div>
               <h2 className="text-base font-black text-darkbrown-900 flex items-center gap-2">
-                <Receipt className="w-5 h-5 text-b5-600" />
+                <Receipt className="w-5 h-5 text-mgcoin-600" />
                 <span>Store Transaction History &amp; Receipts</span>
               </h2>
               <p className="text-xs text-gray-500">
@@ -2252,7 +2252,7 @@ export const PartnerDashboard: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmittingBill || !posCustomer}
-                  className="px-4 py-2 bg-gradient-to-r from-b5-600 to-amber-600 text-white rounded-xl font-extrabold flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-4 py-2 bg-gradient-to-r from-mgcoin-600 to-amber-600 text-white rounded-xl font-extrabold flex items-center gap-1.5 disabled:opacity-50"
                 >
                   {isSubmittingBill ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Receipt className="w-3.5 h-3.5" />}
                   <span>Generate In-Store Bill</span>

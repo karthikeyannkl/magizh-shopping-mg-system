@@ -666,11 +666,10 @@ export const mgSeniorityQueueService = {
     db.run(`
       INSERT INTO mg_retail_sales_profit_ledger (
         order_id, order_date, product_sales_gross, product_cost_cogs,
-        gross_profit, operating_expenses, net_available_profit,
-        sales_incentive_budget_pool, allocated_referral_incentives,
-        allocated_seniority_incentives, unallocated_pool_balance, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0.0, 0.0, ?, ?)
-    `, [orderId, dateStr, gross, cogs, grossProfit, opex, netProfit, budgetPool, budgetPool, nowIso]);
+        gross_profit, operating_expenses, net_retail_profit,
+        sales_incentive_budget_pool, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [orderId, dateStr, gross, cogs, grossProfit, opex, netProfit, budgetPool, nowIso]);
 
     persistDatabase();
     return { orderId, gross, cogs, grossProfit, opex, netProfit, budgetPool, createdAt: nowIso };
@@ -681,54 +680,70 @@ export const mgSeniorityQueueService = {
     if (!db) return null;
 
     const profitRes = db.exec(`
-      SELECT 
+      SELECT
         COALESCE(SUM(product_sales_gross), 0) as gross,
         COALESCE(SUM(product_cost_cogs), 0) as cogs,
         COALESCE(SUM(gross_profit), 0) as grossProfit,
         COALESCE(SUM(operating_expenses), 0) as opex,
-        COALESCE(SUM(net_available_profit), 0) as netProfit,
+        COALESCE(SUM(net_retail_profit), 0) as netProfit,
         COALESCE(SUM(sales_incentive_budget_pool), 0) as budgetPool
       FROM mg_retail_sales_profit_ledger
     `);
 
     let [gross, cogs, grossProfit, opex, netProfit, budgetPool] = [0, 0, 0, 0, 0, 0];
     if (profitRes[0] && profitRes[0].values[0]) {
-      [gross, cogs, grossProfit, opex, netProfit, budgetPool] = profitRes[0].values[0];
+      [gross, cogs, grossProfit, opex, netProfit, budgetPool] = profitRes[0].values[0].map((v) => Number(v || 0));
     }
 
-    // Baseline fallback if store just launched
-    if (gross === 0) {
-      gross = 150000.0;
-      cogs = 82500.0;
-      grossProfit = 67500.0;
-      opex = 22500.0;
-      netProfit = 45000.0;
-      budgetPool = 18000.0;
-    }
+    // Strictly real database figures only (NO fabricated fallback financial values when empty!)
+    const legacyRefRes = db.exec('SELECT COALESCE(SUM(incentive_amount), 0) FROM mg_four_tier_referral_ledger');
+    const legacyReferrals = Number(legacyRefRes[0]?.values[0]?.[0] || 0);
 
-    const refRes = db.exec('SELECT COALESCE(SUM(incentive_amount), 0) FROM mg_four_tier_referral_ledger');
-    const totalReferrals = refRes[0]?.values[0]?.[0] || 0.0;
+    let planReferrals = 0;
+    try {
+      const planRefRes = db.exec(
+        "SELECT COALESCE(SUM(commission_amount), 0) FROM mg_plan_referral_attributions WHERE commission_status IN ('CREDITED', 'PAID')"
+      );
+      planReferrals = Number(planRefRes[0]?.values[0]?.[0] || 0);
+    } catch (_) {}
 
-    const senRes = db.exec("SELECT COALESCE(SUM(incentive_amount), 0) FROM mg_seniority_slot_ledger WHERE payment_status = 'CASH_PAID'");
-    const totalSeniorityPaid = senRes[0]?.values[0]?.[0] || 0.0;
+    const totalReferrals = Math.round((legacyReferrals + planReferrals) * 100) / 100;
 
-    const totalDisbursed = totalReferrals + totalSeniorityPaid;
-    const remainingBuffer = Math.max(0, budgetPool - totalDisbursed);
-    const isSolvent = totalDisbursed <= budgetPool;
+    const legacySenRes = db.exec(
+      "SELECT COALESCE(SUM(incentive_amount), 0) FROM mg_seniority_slot_ledger WHERE payment_status = 'CASH_PAID'"
+    );
+    const legacySeniorityPaid = Number(legacySenRes[0]?.values[0]?.[0] || 0);
+
+    let planSeniorityPaid = 0;
+    try {
+      const planSenRes = db.exec(
+        "SELECT COALESCE(SUM(incentive_amount), 0) FROM mg_plan_slot_records WHERE payment_status = 'CASH_PAID'"
+      );
+      planSeniorityPaid = Number(planSenRes[0]?.values[0]?.[0] || 0);
+    } catch (_) {}
+
+    // Starter slots are mirrored 1-to-1 into mg_plan_slot_records, so max avoids double counting
+    const totalSeniorityPaid = Math.round(Math.max(legacySeniorityPaid, planSeniorityPaid) * 100) / 100;
+
+    const totalDisbursed = Math.round((totalReferrals + totalSeniorityPaid) * 100) / 100;
+    const remainingBuffer = Math.round((budgetPool - totalDisbursed) * 100) / 100;
+    const isSolvent = budgetPool >= totalDisbursed;
 
     return {
-      grossSales: gross,
-      cogs,
-      grossProfit,
-      opex,
-      netProfit,
-      salesIncentiveBudgetPool: budgetPool,
+      grossSales: Math.round(gross * 100) / 100,
+      cogs: Math.round(cogs * 100) / 100,
+      grossProfit: Math.round(grossProfit * 100) / 100,
+      opex: Math.round(opex * 100) / 100,
+      netProfit: Math.round(netProfit * 100) / 100,
+      salesIncentiveBudgetPool: Math.round(budgetPool * 100) / 100,
+      legacyReferralsPaid: Math.round(legacyReferrals * 100) / 100,
+      multiPlanReferralsPaid: Math.round(planReferrals * 100) / 100,
       totalReferralsPaid: totalReferrals,
       totalSeniorityPaid,
       totalDisbursed,
       remainingBuffer,
       isSolvent,
-      solvencyRatioPercent: budgetPool > 0 ? Math.round((totalDisbursed / budgetPool) * 100) : 0
+      solvencyRatioPercent: budgetPool > 0 ? Math.round((totalDisbursed / budgetPool) * 10000) / 100 : 0
     };
   }
 };

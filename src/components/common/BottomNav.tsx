@@ -72,7 +72,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               <div className="relative">
                 <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5px] text-magizh-800' : 'stroke-[1.8px]'}`} />
                 {typeof tab.badge === 'number' && tab.badge > 0 && (
-                  <span className="absolute -top-1.5 -right-2 bg-b5-600 text-white text-[9px] font-black px-1.5 py-0.2 rounded-full min-w-4 text-center shadow-sm">
+                  <span className="absolute -top-1.5 -right-2 bg-mgcoin-600 text-white text-[9px] font-black px-1.5 py-0.2 rounded-full min-w-4 text-center shadow-sm">
                     {tab.badge > 999 ? '999+' : tab.badge}
                   </span>
                 )}
