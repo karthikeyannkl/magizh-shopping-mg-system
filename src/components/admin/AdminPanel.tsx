@@ -106,7 +106,7 @@ export const AdminPanel: React.FC = () => {
       const param = new URLSearchParams(window.location.search).get('tab');
       const allowedTabs = [
         'dashboard', 'orders', 'membership', 'leveltracking',
-        'mg_dashboard', 'mg_approvals', 'mg_members', 'mg_referrals',
+        'mg_dashboard', 'mg_plans', 'mg_approvals', 'mg_members', 'mg_referrals',
         'mg_levels', 'mg_seniority', 'mg_incentives', 'mg_wallets',
         'mg_withdrawals', 'mg_bank_details', 'mg_reports_settings',
         'products', 'categories', 'gallery', 'banners', 'customers',
